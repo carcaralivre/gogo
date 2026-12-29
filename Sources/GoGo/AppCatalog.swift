@@ -9,7 +9,7 @@ import os
 @MainActor
 final class AppCatalog: ObservableObject {
     /// Campo novo aqui precisa ser opcional: se a leitura do arquivo antigo falhar, a seleção se perde.
-    private struct State: Codable {
+    private struct State: Codable, Equatable {
         var known: [String] = []
         var unchecked: [String] = []
     }
@@ -25,7 +25,9 @@ final class AppCatalog: ObservableObject {
     private var unchecked: Set<String> = []
     private var known: Set<String> = []
     private var iconCache: [String: NSImage] = [:]
-    private var watchers: [DirectoryWatcher] = []
+    /// O que está gravado em disco, para não regravar sem mudança.
+    private var savedState: State?
+    private var watcher: FolderWatcher?
     private var pendingRescan: DispatchWorkItem?
     private let log = Logger(subsystem: "com.eduardo.GoGo", category: "catalog")
     private let fm = FileManager.default
@@ -56,11 +58,9 @@ final class AppCatalog: ObservableObject {
             try? fm.createDirectory(at: url, withIntermediateDirectories: true)
         }
         rescan()
-        for (url, source) in roots where source != .system {
-            if let watcher = DirectoryWatcher(url: url, handler: { [weak self] in self?.scheduleRescan() }) {
-                watchers.append(watcher)
-            }
-        }
+        let watched = roots.filter { $0.1 != .system }.map(\.0)
+        watcher = FolderWatcher(urls: watched, latency: 0.5) { [weak self] in self?.scheduleRescan() }
+        if watcher == nil { log.error("Não foi possível observar as pastas de apps") }
     }
 
     // MARK: Marcação
@@ -176,6 +176,8 @@ final class AppCatalog: ObservableObject {
         app.source != .system && !app.inSubfolder
     }
 
+    /// Espera as mudanças pararem: durante a cópia de um app grande os eventos não cessam,
+    /// e antes do fim o pacote ainda está incompleto.
     private func scheduleRescan() {
         pendingRescan?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.rescan() }
@@ -183,22 +185,29 @@ final class AppCatalog: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
-    private func scan(directory: URL, source: AppSource, depth: Int, into found: inout [String: InstalledApp]) {
-        guard let items = try? fm.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
+    private static let maxDepth = 2
 
-        for item in items {
-            if item.pathExtension == "app" {
-                guard let app = makeApp(url: item, source: source, inSubfolder: depth > 0) else { continue }
-                if found[app.id] == nil { found[app.id] = app }
-            } else if depth == 0,
-                      (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                scan(directory: item, source: source, depth: 1, into: &found)
-            }
+    private func scan(directory: URL, source: AppSource, depth: Int, into found: inout [String: InstalledApp]) {
+        guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
+        // Só o ponto inicial conta como oculto: o macOS marca o link /Applications/Safari.app
+        // com a flag "hidden", mas ele aparece normalmente no Finder.
+        let items = names.filter { !$0.hasPrefix(".") }.sorted().map { directory.appendingPathComponent($0) }
+
+        // Apps antes das subpastas: entre cópias com o mesmo bundle ID, fica a mais próxima da raiz.
+        for item in items where item.pathExtension == "app" {
+            guard let app = makeApp(url: item, source: source, inSubfolder: depth > 0) else { continue }
+            if found[app.id] == nil { found[app.id] = app }
         }
+        guard depth < Self.maxDepth else { return }
+        for item in items where item.pathExtension != "app" && isDirectory(item) {
+            scan(directory: item, source: source, depth: depth + 1, into: &found)
+        }
+    }
+
+    /// Segue links simbólicos, usados por gerenciadores como o Nix.
+    private func isDirectory(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return fm.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     /// Apps distintos com o mesmo nome localizado (ex.: "Siri.app" e "Siri AI.app" ambos
@@ -221,6 +230,8 @@ final class AppCatalog: ObservableObject {
     private func makeApp(url: URL, source: AppSource, inSubfolder: Bool) -> InstalledApp? {
         guard let bundle = Bundle(url: url), bundle.executableURL != nil else { return nil }
         let bundleID = bundle.bundleIdentifier
+        // O Safari fica em /Applications só como link para dentro de /System.
+        let source = url.resolvingSymlinksInPath().path.hasPrefix("/System/") ? .system : source
         var name = fm.displayName(atPath: url.path)
         if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
         return InstalledApp(id: bundleID ?? url.path, name: name, url: url,
@@ -235,6 +246,7 @@ final class AppCatalog: ObservableObject {
             let state = try JSONDecoder().decode(State.self, from: Data(contentsOf: stateURL))
             known = Set(state.known)
             unchecked = Set(state.unchecked)
+            savedState = state
         } catch {
             log.error("Estado ilegível, a seleção recomeça vazia: \(error.localizedDescription, privacy: .public)")
             selectionWasReset = true
@@ -255,33 +267,15 @@ final class AppCatalog: ObservableObject {
 
     private func saveState() {
         let state = State(known: known.sorted(), unchecked: unchecked.sorted())
+        guard state != savedState else { return }
         do {
             try fm.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(state).write(to: stateURL, options: .atomic)
+            savedState = state
         } catch {
             log.error("Falha ao salvar estado: \(error.localizedDescription, privacy: .public)")
         }
     }
-}
-
-/// Observa uma pasta via kqueue e chama o handler na main queue a cada mudança.
-final class DirectoryWatcher {
-    private let source: DispatchSourceFileSystemObject
-
-    init?(url: URL, handler: @escaping () -> Void) {
-        let fd = open(url.path, O_EVTONLY)
-        guard fd >= 0 else { return nil }
-        source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd,
-            eventMask: [.write, .rename, .delete, .link],
-            queue: .main
-        )
-        source.setEventHandler(handler: handler)
-        source.setCancelHandler { close(fd) }
-        source.resume()
-    }
-
-    deinit { source.cancel() }
 }

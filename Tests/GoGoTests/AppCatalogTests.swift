@@ -189,6 +189,55 @@ final class AppCatalogTests {
         #expect(checked(catalog).isEmpty)
     }
 
+    // MARK: Varredura
+
+    @Test func encontraSubpastasProfundasELinksSimbolicos() throws {
+        try install("fundo", in: local.appendingPathComponent("A/B", isDirectory: true))
+        let store = base.appendingPathComponent("nix", isDirectory: true)
+        try install("linkado", in: store)
+        try fm.createSymbolicLink(at: local.appendingPathComponent("Nix Apps"), withDestinationURL: store)
+        #expect(Set(openCatalog().apps.map(\.id)).isSuperset(of: ["fundo", "linkado"]))
+    }
+
+    @Test func entreCopiasDoMesmoAppFicaADaRaiz() throws {
+        try install("slack", in: local.appendingPathComponent("Antigos", isDirectory: true))
+        let slack = try #require(openCatalog().apps.first { $0.id == "slack" })
+        #expect(slack.url.path == bundleURL("slack", in: local).path)
+        #expect(!slack.inSubfolder)
+    }
+
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: "/Applications/Safari.app")))
+    func safariApareceComoAppDoSistema() throws {
+        let catalog = AppCatalog(stateURL: stateURL)
+        catalog.rescan()
+        let safari = try #require(catalog.apps.first { $0.id == "com.apple.Safari" })
+        #expect(safari.source == .system)
+    }
+
+    @Test func varreduraSemMudancaNaoRegravaOArquivo() throws {
+        let catalog = openCatalog()
+        // A gravação atômica troca o arquivo, então o inode muda a cada escrita.
+        func inode() throws -> Int? { try fm.attributesOfItem(atPath: stateURL.path)[.systemFileNumber] as? Int }
+        let before = try inode()
+        catalog.rescan()
+        openCatalog().rescan()
+        #expect(try inode() == before)
+        catalog.setChecked(true, id: "slack")
+        #expect(try inode() != before)
+    }
+
+    @Test func detectaSozinhoAppInstaladoEmSubpasta() async throws {
+        let suite = local.appendingPathComponent("Setapp", isDirectory: true)
+        try fm.createDirectory(at: suite, withIntermediateDirectories: true)
+        let catalog = AppCatalog(roots: [(local, .local), (user, .user), (system, .system)], stateURL: stateURL)
+        catalog.start()
+        try install("novo", in: suite)
+        for _ in 0..<100 where !catalog.apps.contains(where: { $0.id == "novo" }) {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(catalog.apps.contains { $0.id == "novo" })
+    }
+
     // MARK: Arquivo ilegível
 
     @Test func estadoIlegivelEhGuardadoEAvisado() throws {

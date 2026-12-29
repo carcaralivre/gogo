@@ -15,6 +15,7 @@ struct PanelSnapshots {
         let state = FileManager.default.temporaryDirectory.appendingPathComponent("gogo-\(UUID().uuidString)/state.json")
         let catalog = AppCatalog(stateURL: state)
         catalog.rescan()
+        let t = Date(); catalog.rescan(); print("VARREDURA \(catalog.apps.count) apps em \(Int(Date().timeIntervalSince(t) * 1000)) ms")
         ids.forEach { catalog.setChecked(true, id: $0) }
         catalog.freezeSections()
         return catalog

@@ -11,7 +11,7 @@ Launcher nativo de menu bar para macOS. Fica como um ícone `>>` na barra superi
 - Opção **Iniciar com o macOS** no menu.
 - URL scheme: `open gogo://launch` dispara o mesmo que o clique esquerdo; `open gogo://menu` abre/fecha o painel (bom para Atalhos, Raycast, scripts).
 
-Fontes de apps: `/Applications`, `~/Applications` e `/System/Applications` (inclusive subpastas como `Utilities`).
+Fontes de apps: `/Applications`, `~/Applications` e `/System/Applications` (inclusive subpastas como `Utilities`, até dois níveis).
 
 ## Build
 
