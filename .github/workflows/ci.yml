@@ -52,7 +52,6 @@ jobs:
             cliclick rc:$X,12; sleep 2; cliclick c:932,185; sleep 1; cliclick c:887,270; sleep 3; shot login-$n; front login-$n
             cliclick c:400,300; sleep 1
           done
-          sfltool dumpbtm 2>/dev/null | grep -A12 -i 'com.eduardo.GoGo' | grep -E 'Disposition|Identifier' | head -4 | sed 's/^/PROBE btm /'
           pkill -x GoGo; sleep 1; setst todos; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 3; open -a Calendar; sleep 6; cliclick kp:return; sleep 2
           for n in 1 2 3 4 5; do
             cliclick c:$X,12; sleep 2; wins "alerta-$n"; cliclick kp:esc; sleep 1; wins "esc-$n"; front "esc-$n"
