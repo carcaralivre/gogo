@@ -18,7 +18,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: swift --version
-      - run: open -a Calendar; open -a Terminal; sleep 3
       - name: Testes
         run: make test
         env:
@@ -39,22 +38,38 @@ jobs:
       - name: Sondagem temporária
         run: |
           set +e
-          C="$RUNNER_TEMP/capturas"; cd "$C"
+          mkdir -p "$RUNNER_TEMP/real"; cd "$RUNNER_TEMP/real"
           brew install cliclick >/dev/null 2>&1
-          log show --last 2m --predicate 'subsystem == "com.eduardo.GoGo"' --style compact | tail -5
-          X=$(log show --last 2m --predicate 'subsystem == "com.eduardo.GoGo"' | sed -nE 's/.*frame=\{\{([0-9]+).*/\1/p' | tail -1); X=$((X + 12)); echo "PROBE x=$X"
-          shot() { screencapture -x "real-$1.png"; }
-          state() { echo "PROBE $1 $(tr -d ' \n' < ~/Library/Application\ Support/GoGo/state.json | sed 's/.*unchecked/unchecked/' | wc -c)"; }
-          cliclick c:$X,12; sleep 2; shot a-clique-sem-marcados
-          cliclick t:calc; sleep 1; cliclick kp:return; sleep 1; shot b-busca-enter; state apos-enter
-          cliclick kp:esc; sleep 1; shot c-esc
+          open -a Calendar; open -a Terminal; sleep 4
+          screencapture -x w.png; W=$(sips -g pixelWidth w.png | awk '/pixelWidth/{print $2}'); rm w.png
+          X=$((W * 768 / 1000)); echo "PROBE largura=$W x=$X"
+          ST=~/Library/Application\ Support/GoGo/state.json
+          shot() { screencapture -x "$1.png"; }
+          front() { echo "PROBE [$1] frente: $(lsappinfo info -only name "$(lsappinfo front)")"; }
+          unch() { echo "PROBE [$1] desmarcados: $(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d['unchecked']),'de',len(d['known']),'marcados=',sorted(set(d['known'])-set(d['unchecked']))[:4])" "$ST")"; }
+          unch inicio; front inicio
+          cliclick c:$X,12; sleep 2; shot a-clique-sem-marcados; front painel
+          cliclick t:calculad; sleep 1; cliclick kp:return; sleep 1; shot b-busca-enter; unch enter
+          cliclick kp:arrow-down kp:arrow-up kp:return; sleep 0.5; unch setas-enter-desmarca; cliclick kp:return; sleep 0.5; unch enter-marca
+          cliclick kp:esc; sleep 1.5; shot c-esc; front esc
           cliclick rc:$X,12; sleep 1.5; shot d-direito-abre
-          cliclick rc:$X,12; sleep 1.5; shot e-direito-de-novo
-          cliclick rc:$X,12; sleep 1.5; cliclick kd:ctrl,alt,cmd t:l ku:ctrl,alt,cmd; sleep 1; shot f-atalho
-          cliclick kp:esc; sleep 1; cliclick c:$X,12; sleep 4; pgrep -lx Calculator && echo "PROBE Calculator abriu"; shot g-abriu
-          pgrep -x GoGo && echo "PROBE GoGo vivo"
+          cliclick rc:$X,12; sleep 1.5; shot e-direito-fecha
+          cliclick rc:$X,12; sleep 1.5; cliclick c:60,300; sleep 1.5; front clicou-no-terminal; shot f-clique-fora
+          cliclick c:$X,12; sleep 5; pgrep -lx Calculator && echo "PROBE Calculator abriu"; front lancou
+          osascript -e 'tell application "GoGo" to reopen'; open build/GoGo.app 2>/dev/null; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 2; shot g-reabrir
+          cliclick kp:esc; sleep 1
+          pkill -x GoGo; sleep 1
+          python3 - "$ST" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1])); d['unchecked']=[]; json.dump(d,open(sys.argv[1],'w'))
+          PY
+          open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 4
+          cliclick c:$X,12; sleep 2; shot h-confirmacao; cliclick kp:esc; sleep 1.5; front cancelou; shot i-cancelou
+          pkill -x GoGo; sleep 1; printf '{quebrado' > "$ST"; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 4
+          cliclick rc:$X,12; sleep 2; shot j-ilegivel; ls ~/Library/Application\ Support/GoGo | sed 's/^/PROBE arquivo /'
+          pgrep -x GoGo >/dev/null && echo "PROBE GoGo vivo"
           for f in *.png; do
-            sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null
+            sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null
             echo "IMG $f $(base64 -i "$f.jpg" | tr -d '\n')"
           done
           true

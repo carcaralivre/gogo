@@ -32,13 +32,12 @@ Baixe o DMG mais recente em [Releases](https://github.com/carcaralivre/gogo/rele
 make dist
 ```
 
-Isso gera `dist/GoGo-<versão>.dmg` e `dist/GoGo-<versão>.zip` com binário universal (Apple Silicon e Intel). No outro Mac:
+Isso gera `dist/GoGo-<versão>.dmg` e `dist/GoGo-<versão>.zip` com binário universal (Apple Silicon e Intel), e `dist/SHA256SUMS` para colar no texto do release. No outro Mac:
 
-1. Abra o DMG e arraste **GoGo** para **Aplicativos**.
-2. Na primeira abertura o macOS vai bloquear, porque o app é assinado só localmente (sem conta Apple Developer paga não há notarização). Libere de um destes jeitos:
-   - **Ajustes do Sistema → Privacidade e Segurança**, role até o aviso sobre o GoGo e clique em **Abrir Mesmo Assim**; ou
-   - no Terminal: `xattr -dr com.apple.quarantine /Applications/GoGo.app` e abra normalmente.
-3. Opcional: no painel do GoGo, engrenagem → **Iniciar com o macOS**.
+1. Confira se o arquivo é o mesmo que foi publicado: `shasum -a 256 GoGo-<versão>.dmg` deve bater com o SHA-256 da página do release.
+2. Abra o DMG e arraste **GoGo** para **Aplicativos**.
+3. Na primeira abertura o macOS vai bloquear, porque o app é assinado só localmente (sem conta Apple Developer paga não há notarização). Em **Ajustes do Sistema → Privacidade e Segurança**, role até o aviso sobre o GoGo e clique em **Abrir Mesmo Assim**.
+4. Opcional: no painel do GoGo, engrenagem → **Iniciar com o macOS**.
 
 Isso só é preciso uma vez por Mac. Alternativa, se o outro Mac tiver Xcode: clone o projeto e rode `make install`.
 
