@@ -48,19 +48,16 @@ jobs:
           setst() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));d['unchecked']=[k for k in d['known'] if sys.argv[2]=='um' and k!='com.apple.calculator'];json.dump(d,open(sys.argv[1],'w'))" "$ST" $1; }
           wins() { osascript -e 'tell application "System Events" to tell process "GoGo" to get {name, role, subrole, focused} of windows' 2>&1 | sed "s/^/PROBE [$1] janelas: /"; }
           setst um; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 4
-          cliclick rc:$X,12; sleep 2; shot a1-painel; wins painel
-          cliclick c:932,185; sleep 1; shot a2-engrenagem
-          cliclick kp:arrow-up; sleep .5; cliclick kp:arrow-up; sleep .5; shot a3-menu; cliclick kp:return; sleep 2; shot b-sobre; front sobre; wins sobre
-          osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 1
-          cliclick c:400,300; sleep 1
-          cliclick rc:$X,12; sleep 2; cliclick c:932,185; sleep 1
-          for i in 1 2 3; do cliclick kp:arrow-up; sleep .4; done; shot c1-login; cliclick kp:return; sleep 2; shot c2-login; front login
-          pkill -x GoGo; sleep 1; setst todos; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 3
-          cliclick c:$X,12; sleep 2; wins alerta
-          osascript -e 'tell application "System Events" to tell process "GoGo" to get {name, focused} of buttons of windows' 2>&1 | sed 's/^/PROBE botoes: /'
-          cliclick kp:esc; sleep 1.5; shot d1-esc-cliclick; wins esc-cliclick
-          osascript -e 'tell application "System Events" to key code 53' 2>&1 | sed 's/^/PROBE osa: /'; sleep 1.5; shot d2-esc-osa; wins esc-osa
-          log show --last 3m --predicate 'subsystem == "com.eduardo.GoGo"' --style compact | grep -v pronto | sed 's/^/PROBE log /' | tail
+          for n in 1 2; do
+            cliclick rc:$X,12; sleep 2; cliclick c:932,185; sleep 1; cliclick c:887,270; sleep 3; shot login-$n; front login-$n
+            cliclick c:400,300; sleep 1
+          done
+          sfltool dumpbtm 2>/dev/null | grep -A12 -i 'com.eduardo.GoGo' | grep -E 'Disposition|Identifier' | head -4 | sed 's/^/PROBE btm /'
+          pkill -x GoGo; sleep 1; setst todos; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 3; open -a Calendar; sleep 6; cliclick kp:return; sleep 2
+          for n in 1 2 3 4 5; do
+            cliclick c:$X,12; sleep 2; wins "alerta-$n"; cliclick kp:esc; sleep 1; wins "esc-$n"; front "esc-$n"
+          done
+          shot fim-esc
           for f in *.png; do
             sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null
             echo "IMG $f $(base64 -i "$f.jpg" | tr -d '\n')"
