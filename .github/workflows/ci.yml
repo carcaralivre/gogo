@@ -40,29 +40,27 @@ jobs:
           set +e
           mkdir -p "$RUNNER_TEMP/real"; cd "$RUNNER_TEMP/real"
           brew install cliclick >/dev/null 2>&1
-          open -a Calendar; sleep 4; X=786
+          pkill -x GoGo; sleep 1
+          open -a Terminal; sleep 3; X=786
           ST=~/Library/Application\ Support/GoGo/state.json
           shot() { screencapture -x "$1.png"; }
           front() { echo "PROBE [$1] frente: $(lsappinfo info -only name "$(lsappinfo front)")"; }
-          cliclick c:$X,12; sleep 2; cliclick t:calculad; sleep 1; cliclick kp:return; sleep 1; cliclick kp:esc; sleep 1
-          cliclick rc:$X,12; sleep 1.5; cliclick c:932,185; sleep 1; shot a-menu
-          cliclick kp:arrow-up kp:arrow-up kp:return; sleep 2; shot b-sobre; front sobre
-          cliclick kd:cmd t:w ku:cmd; sleep 1
-          cliclick rc:$X,12; sleep 1.5; cliclick c:932,185; sleep 1
-          cliclick kp:arrow-up kp:arrow-up kp:arrow-up kp:return; sleep 2; shot c-login; cliclick kp:esc; sleep 1
-          cliclick rc:$X,12; sleep 1.5; cliclick c:932,185; sleep 1; shot d-login-depois; cliclick kp:esc; sleep .5; cliclick kp:esc; sleep 1
-          Q=/Applications/Quebrado.app/Contents; mkdir -p $Q/MacOS; echo nada > $Q/MacOS/q; chmod +x $Q/MacOS/q
-          /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string x.quebrado' -c 'Add :CFBundleExecutable string q' -c 'Add :CFBundlePackageType string APPL' $Q/Info.plist >/dev/null
-          sleep 5; echo "PROBE quebrado visto: $(grep -c x.quebrado "$ST")"
-          cliclick c:$X,12; sleep 6; shot e-falha; front falha; cliclick kp:return; sleep 1
-          pkill -x GoGo; sleep 1
-          python3 - "$ST" <<'PY'
-          import json,sys
-          d=json.load(open(sys.argv[1])); d['unchecked']=[]; json.dump(d,open(sys.argv[1],'w'))
-          PY
-          open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 3; open -a Calendar; sleep 2
-          cliclick c:$X,12; sleep 2; shot f-confirmacao; cliclick kp:esc; sleep 1.5; front cancelou; shot g-cancelou
-          pgrep -x GoGo >/dev/null && echo "PROBE GoGo vivo"
+          setst() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));d['unchecked']=[k for k in d['known'] if sys.argv[2]=='um' and k!='com.apple.calculator'];json.dump(d,open(sys.argv[1],'w'))" "$ST" $1; }
+          wins() { osascript -e 'tell application "System Events" to tell process "GoGo" to get {name, role, subrole, focused} of windows' 2>&1 | sed "s/^/PROBE [$1] janelas: /"; }
+          setst um; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 4
+          cliclick rc:$X,12; sleep 2; shot a1-painel; wins painel
+          cliclick c:932,185; sleep 1; shot a2-engrenagem
+          cliclick kp:arrow-up; sleep .5; cliclick kp:arrow-up; sleep .5; shot a3-menu; cliclick kp:return; sleep 2; shot b-sobre; front sobre; wins sobre
+          osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 1
+          cliclick c:400,300; sleep 1
+          cliclick rc:$X,12; sleep 2; cliclick c:932,185; sleep 1
+          for i in 1 2 3; do cliclick kp:arrow-up; sleep .4; done; shot c1-login; cliclick kp:return; sleep 2; shot c2-login; front login
+          pkill -x GoGo; sleep 1; setst todos; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 3
+          cliclick c:$X,12; sleep 2; wins alerta
+          osascript -e 'tell application "System Events" to tell process "GoGo" to get {name, focused} of buttons of windows' 2>&1 | sed 's/^/PROBE botoes: /'
+          cliclick kp:esc; sleep 1.5; shot d1-esc-cliclick; wins esc-cliclick
+          osascript -e 'tell application "System Events" to key code 53' 2>&1 | sed 's/^/PROBE osa: /'; sleep 1.5; shot d2-esc-osa; wins esc-osa
+          log show --last 3m --predicate 'subsystem == "com.eduardo.GoGo"' --style compact | grep -v pronto | sed 's/^/PROBE log /' | tail
           for f in *.png; do
             sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null
             echo "IMG $f $(base64 -i "$f.jpg" | tr -d '\n')"
