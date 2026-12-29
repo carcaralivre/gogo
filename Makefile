@@ -1,18 +1,13 @@
 APP       := GoGo
 VERSION    = $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
-UNIVERSAL := --arch arm64 --arch x86_64
 
-.PHONY: build test universal app icon install run dist clean quit
+.PHONY: build test app icon install run dist clean quit
 
 build:
 	swift build -c release
 
 test:
 	swift test
-
-# Binário universal (Apple Silicon + Intel) para distribuir a outros Macs.
-universal:
-	swift build -c release $(UNIVERSAL)
 
 icon:
 	swift Scripts/make-icon.swift build/icon Resources/AppIcon.icns
@@ -35,8 +30,8 @@ run: app
 	@$(MAKE) quit
 	open build/$(APP).app
 
-dist: universal
-	Scripts/dist.sh "$$(swift build -c release $(UNIVERSAL) --show-bin-path)/$(APP)" $(VERSION)
+dist:
+	Scripts/dist.sh $(VERSION)
 
 clean:
 	rm -rf build .build dist
