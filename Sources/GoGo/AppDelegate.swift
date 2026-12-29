@@ -96,7 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // O próprio clique no ícone já fecha o painel (.transient); não reabrir em seguida.
             if !popover.justClosed { toggleList() }
         } else {
-            launchAll()
+            // Fora do clique: um alerta aberto aqui dentro deixaria o ícone destacado até ser fechado.
+            DispatchQueue.main.async { self.launchAll() }
         }
     }
 
@@ -172,7 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.messageText = "Abrir \(count) apps de uma vez?"
         alert.informativeText = "Eles estão marcados no GoGo e ainda não estão abertos."
         alert.addButton(withTitle: "Abrir \(count) apps")
-        alert.addButton(withTitle: "Cancelar")
+        // O AppKit só associa Esc sozinho a um botão chamado "Cancel".
+        alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = "Não perguntar de novo"
         guard show(alert) == .alertFirstButtonReturn else { return false }
