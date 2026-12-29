@@ -7,7 +7,7 @@ struct LauncherView: View {
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var ui: PopoverState
     var onLaunch: () -> Void
-    var onClose: () -> Void
+    var onClose: (_ restoringFocus: Bool) -> Void
 
     @State private var contentHeight: CGFloat = 200
     @State private var loginEnabled = LoginItem.isEnabled
@@ -73,7 +73,8 @@ struct LauncherView: View {
             .onChange(of: ui.scrollToBottomRequest) { _, _ in
                 proxy.scrollTo("othersHeader", anchor: .bottom)
             }
-            .onChange(of: ui.showOthers) { _, expanded in
+            .onChange(of: ui.othersToggles) { _, _ in
+                let expanded = ui.showOthers
                 // Expandir: cabeçalho "Não marcados" vai pro topo da área visível, com os itens abaixo.
                 // Recolher: o cabeçalho fica visível na base, em vez da lista dar um pulo seco.
                 // Dois ciclos de runloop: garante que as linhas novas já tenham layout
@@ -87,9 +88,9 @@ struct LauncherView: View {
                 }
             }
             }
-            if let message = ui.bulkMessage {
+            if let notice = ui.notice {
                 Divider()
-                undoBar(message)
+                noticeBar(notice)
             }
             Divider()
             footer
@@ -102,7 +103,7 @@ struct LauncherView: View {
             running = RunningApps()
             DispatchQueue.main.async { searchFocused = true }
         }
-        .onExitCommand { onClose() }
+        .onExitCommand { onClose(true) }
     }
 
     // MARK: Partes
@@ -117,17 +118,19 @@ struct LauncherView: View {
     private var checkedHint: String {
         if isSearching { return "Nenhum marcado com esse nome." }
         return catalog.checkedApps.isEmpty
-            ? "Nenhum app marcado. Abra \"Não marcados\" e escolha."
+            ? "Nenhum app marcado. Escolha abaixo os que o GoGo deve abrir."
             : "Os apps que você marcou aparecem aqui na próxima vez."
     }
 
-    private func undoBar(_ message: String) -> some View {
+    private func noticeBar(_ notice: PopoverState.Notice) -> some View {
         HStack {
-            Text(message).font(.callout)
-            Spacer()
-            Button("Desfazer") {
-                catalog.undoBulkChange()
-                ui.bulkMessage = nil
+            Text(notice.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if notice.canUndo {
+                Button("Desfazer") {
+                    catalog.undoBulkChange()
+                    ui.notice = nil
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -144,7 +147,7 @@ struct LauncherView: View {
             let count = catalog.setChecked(checking, all: targets)
             guard count > 0 else { return }
             let done = checking ? "marcado" : "desmarcado"
-            ui.bulkMessage = count == 1 ? "1 app \(done)." : "\(count) apps \(done)s."
+            ui.notice = .init(text: count == 1 ? "1 app \(done)." : "\(count) apps \(done)s.", canUndo: true)
         }
         .disabled(targets.isEmpty)
     }
@@ -245,7 +248,7 @@ struct LauncherView: View {
                 Toggle("Iniciar com o macOS", isOn: Binding(
                     get: { loginEnabled },
                     set: { newValue in
-                        try? LoginItem.setEnabled(newValue)
+                        ui.notice = LoginItem.setEnabled(newValue).map { .init(text: $0) }
                         loginEnabled = LoginItem.isEnabled
                     }
                 ))
@@ -264,7 +267,7 @@ struct LauncherView: View {
     }
 
     private func showAbout() {
-        onClose()
+        onClose(false)
         NSApp.activate(ignoringOtherApps: true)
         let credits = NSAttributedString(
             string: "Launcher de menu bar.\nClique: abre os apps marcados\nBotão direito: lista\nAtalho: ⌃⌥⌘G",

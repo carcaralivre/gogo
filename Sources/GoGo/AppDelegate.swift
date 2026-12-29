@@ -42,6 +42,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !queued.isEmpty { handle(urls: queued) }
     }
 
+    /// Abrir o GoGo de novo pelo Finder ou Spotlight mostra a lista: é a saída para quem está
+    /// com o ícone escondido pelo notch ou por uma barra de menus cheia.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if isReady, !popover.isShown, !isShowingAlert { toggleList() }
+        return false
+    }
+
     /// URL scheme: `gogo://launch` dispara o mesmo que o clique esquerdo; `gogo://menu` abre/fecha a lista.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard isReady else {
@@ -80,7 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let event = NSApp.currentEvent
         let isSecondary = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
         if isSecondary {
-            toggleList()
+            // O próprio clique no ícone já fecha o painel (.transient); não reabrir em seguida.
+            if !popover.justClosed { toggleList() }
         } else {
             launchAll()
         }
@@ -121,11 +129,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func launchAll() {
         guard !isShowingAlert else { return }
+        // Nada marcado: abrir a lista é mais útil do que só piscar o ícone.
+        guard !catalog.checkedApps.isEmpty else {
+            if !popover.isShown { toggleList() }
+            return
+        }
         if popover.isShown { popover.close() }
         let pending = Launcher.pending(from: catalog)
         guard confirmLaunch(of: pending.count) else { return }
         pulse()
-        Launcher.launch(pending)
+        Task {
+            let failed = await Launcher.launch(pending)
+            if !failed.isEmpty { showFailure(of: failed) }
+        }
+    }
+
+    private func showFailure(of names: [String]) {
+        guard !isShowingAlert else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = names.count == 1
+            ? "Não foi possível abrir \(names[0])"
+            : "Não foi possível abrir \(names.count) apps"
+        let list = names.count == 1 ? "" : names.joined(separator: ", ") + ".\n\n"
+        alert.informativeText = list + "O app pode ter sido removido ou bloqueado pelo macOS. Tente abri-lo pelo Finder para ver o motivo."
+        _ = show(alert)
     }
 
     /// Acima disso, abrir tudo provavelmente não era a intenção.
@@ -152,8 +180,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func show(_ alert: NSAlert) -> NSApplication.ModalResponse {
         isShowingAlert = true
         defer { isShowingAlert = false }
+        let previous = popover.takePreviousApp()
         NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal()
+        let response = alert.runModal()
+        previous?.activate()
+        return response
     }
 
     /// Feedback visual rápido no ícone ao disparar.

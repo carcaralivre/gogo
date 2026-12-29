@@ -20,6 +20,12 @@ jobs:
       - run: swift --version
       - name: Testes
         run: make test
+        env:
+          GOGO_SNAPSHOTS: ${{ runner.temp }}/capturas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas-do-painel
+          path: ${{ runner.temp }}/capturas
       - name: Monta o app
         run: make app
       - name: Confere a assinatura

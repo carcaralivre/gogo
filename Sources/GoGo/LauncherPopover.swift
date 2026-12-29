@@ -6,22 +6,31 @@ import SwiftUI
 final class PopoverState: ObservableObject {
     @Published var showOthers = false
     @Published var query = ""
-    /// Resultado da última ação em massa, exibido com "Desfazer" até o painel fechar.
-    @Published var bulkMessage: String?
+    /// Aviso exibido acima do rodapé até o painel fechar.
+    @Published var notice: Notice?
+    /// Muda quando o usuário expande ou recolhe "Não marcados", para a lista rolar até lá.
+    @Published private(set) var othersToggles = 0
+
+    struct Notice {
+        let text: String
+        var canUndo = false
+    }
     @Published var scrollToBottomRequest = 0
     @Published var scrollToTopRequest = 0
 
-    /// Volta ao estado inicial: busca vazia, "Não marcados" recolhido, lista no topo.
-    func resetForNextOpen() {
-        showOthers = false
+    /// Volta ao estado inicial: busca vazia, lista no topo e "Não marcados" recolhido,
+    /// a não ser que não haja nada marcado: aí é lá que o usuário precisa começar.
+    func resetForNextOpen(expandingOthers: Bool = false) {
+        showOthers = expandingOthers
         query = ""
-        bulkMessage = nil
+        notice = nil
     }
 
     /// Expandir é instantâneo (a rolagem animada até o cabeçalho é o feedback);
     /// recolher anima a saída das linhas. Animar a inserção quebrava a rolagem,
     /// porque o destino era calculado com o conteúdo ainda na altura antiga.
     func setOthersExpanded(_ expanded: Bool) {
+        othersToggles += 1
         if expanded {
             showOthers = true
         } else {
@@ -47,7 +56,7 @@ final class LauncherPopover: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        let view = LauncherView(catalog: catalog, ui: state, onLaunch: onLaunch, onClose: { [weak self] in self?.close() })
+        let view = LauncherView(catalog: catalog, ui: state, onLaunch: onLaunch, onClose: { [weak self] in self?.close(restoringFocus: $0) })
         let hosting = NSHostingController(rootView: view)
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
@@ -55,16 +64,18 @@ final class LauncherPopover: NSObject, NSPopoverDelegate {
 
     var isShown: Bool { popover.isShown }
 
+    private var closedAt = Date.distantPast
+    var justClosed: Bool { Date().timeIntervalSince(closedAt) < 0.3 }
+
     func toggle() {
         if popover.isShown { close() } else { show() }
     }
 
     func show() {
         guard let button = statusItem?.button else { return }
-        let front = NSWorkspace.shared.frontmostApplication
-        previousApp = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front
+        previousApp = Self.otherFrontmostApp
         NSApp.activate(ignoringOtherApps: true)
-        state.resetForNextOpen()
+        state.resetForNextOpen(expandingOthers: catalog.checkedApps.isEmpty)
         catalog.freezeSections()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         button.highlight(true)
@@ -75,8 +86,20 @@ final class LauncherPopover: NSObject, NSPopoverDelegate {
         }
     }
 
-    func close() {
+    func close(restoringFocus: Bool = true) {
+        if !restoringFocus { previousApp = nil }
         popover.performClose(nil)
+    }
+
+    /// Entrega a quem vai mostrar uma janela a tarefa de devolver o foco depois.
+    func takePreviousApp() -> NSRunningApplication? {
+        defer { previousApp = nil }
+        return previousApp ?? Self.otherFrontmostApp
+    }
+
+    private static var otherFrontmostApp: NSRunningApplication? {
+        let front = NSWorkspace.shared.frontmostApplication
+        return front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
     }
 
     func setOthersExpanded(_ expanded: Bool) {
@@ -100,13 +123,18 @@ final class LauncherPopover: NSObject, NSPopoverDelegate {
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
+    func popoverWillClose(_ notification: Notification) {
+        closedAt = Date()
+    }
+
     func popoverDidClose(_ notification: Notification) {
         statusItem?.button?.highlight(false)
         state.resetForNextOpen()
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
-        // Devolve o foco pro app que estava ativo antes de abrir o painel.
-        previousApp?.activate()
+        // Devolve o foco pro app que estava ativo antes de abrir o painel. Se o GoGo já não está
+        // ativo, o usuário clicou em outro app, e é lá que o foco deve ficar.
+        if NSApp.isActive { previousApp?.activate() }
         previousApp = nil
     }
 }

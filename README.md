@@ -4,9 +4,10 @@ Launcher nativo de menu bar para macOS. Fica como um ícone `>>` na barra superi
 
 - **Clique esquerdo** no ícone (ou **⌃⌥⌘G**): abre todos os apps marcados que ainda não estão rodando.
 - **Clique direito**: painel com busca, a lista dos apps **marcados** e uma seção **Não marcados** colapsada. Clicar num app só alterna o check (ele troca de seção na próxima abertura); o painel fica aberto até você clicar fora ou apertar Esc.
-- Na primeira execução nada vem marcado (use o menu para escolher, ou **Marcar todos, menos os do macOS**). Daí em diante, apps novos instalados direto em `/Applications` ou `~/Applications` entram na lista já marcados; os do sistema e os de subpastas entram desmarcados.
+- Na primeira execução nada vem marcado, e o clique abre a lista para você escolher (use o menu para escolher, ou **Marcar todos, menos os do macOS**). Daí em diante, apps novos instalados direto em `/Applications` ou `~/Applications` entram na lista já marcados; os do sistema e os de subpastas entram desmarcados.
 - **Marcar/Desmarcar todos** ficam na engrenagem, valem só para os resultados quando há busca e podem ser desfeitos enquanto o painel está aberto.
 - Acima de 15 apps a abrir de uma vez, o GoGo pede confirmação.
+- Abrir o GoGo de novo pelo Finder ou Spotlight também mostra a lista, útil se o ícone ficar escondido pelo notch.
 - Opção **Iniciar com o macOS** no menu.
 - URL scheme: `open gogo://launch` dispara o mesmo que o clique esquerdo; `open gogo://menu` abre/fecha o painel (bom para Atalhos, Raycast, scripts).
 
