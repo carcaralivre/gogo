@@ -4,7 +4,7 @@ Launcher nativo de menu bar para macOS. Fica como um ícone `>>` na barra superi
 
 - **Clique esquerdo** no ícone (ou **⌃⌥⌘G**): abre todos os apps marcados que ainda não estão rodando.
 - **Clique direito**: painel com busca, a lista dos apps **marcados** e uma seção **Não marcados** colapsada. Clicar num app só alterna o check; o painel fica aberto até você clicar fora ou apertar Esc.
-- Na primeira execução nada vem marcado (use o menu para escolher, ou **Marcar todos**). Daí em diante, apps novos instalados em `/Applications` ou `~/Applications` entram na lista já marcados.
+- Na primeira execução nada vem marcado (use o menu para escolher, ou **Marcar todos**). Daí em diante, apps novos instalados direto em `/Applications` ou `~/Applications` entram na lista já marcados; os do sistema e os de subpastas entram desmarcados.
 - Opção **Iniciar com o macOS** no menu.
 - URL scheme: `open gogo://launch` dispara o mesmo que o clique esquerdo; `open gogo://menu` abre/fecha o painel (bom para Atalhos, Raycast, scripts).
 
@@ -18,7 +18,7 @@ Requer Xcode (Swift 6). Não precisa de projeto Xcode; é um Swift Package.
 make install   # compila, gera o ícone, monta GoGo.app, instala em /Applications e abre
 ```
 
-Outros alvos: `make app` (só monta `build/GoGo.app`), `make run` (roda de `build/`), `make icon` (regenera `Resources/AppIcon.icns`), `make dist` (DMG e zip para distribuir), `make clean`.
+Outros alvos: `make app` (só monta `build/GoGo.app`), `make run` (roda de `build/`), `make icon` (regenera `Resources/AppIcon.icns`), `make dist` (DMG e zip para distribuir), `make test` (testes), `make clean`.
 
 ## Instalar em outro Mac
 
@@ -38,4 +38,4 @@ Isso gera `dist/GoGo-<versão>.dmg` e `dist/GoGo-<versão>.zip` com binário uni
 
 Isso só é preciso uma vez por Mac. Alternativa, se o outro Mac tiver Xcode: clone o projeto e rode `make install`.
 
-Estado (apps desmarcados) fica em `~/Library/Application Support/GoGo/state.json`.
+Estado (apps já vistos e desmarcados) fica em `~/Library/Application Support/GoGo/state.json`. Se o arquivo ficar ilegível, a seleção recomeça vazia e o original é guardado como `state.json.bak`.

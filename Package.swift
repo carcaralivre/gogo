@@ -15,6 +15,12 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("ServiceManagement"),
             ]
-        )
+        ),
+        .testTarget(
+            name: "GoGoTests",
+            dependencies: ["GoGo"],
+            path: "Tests/GoGoTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

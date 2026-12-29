@@ -2,6 +2,8 @@
 
 Base: commit `351b0d0` (código igual ao da tag `v1.0.0`) e o zip publicado no release 1.0.0. Nenhum código do projeto foi alterado.
 
+> **Andamento:** lote 1 (itens 1, 3 e 4) corrigido, com testes em `Tests/GoGoTests`. Falta compilar e testar em um Mac. As descrições e os números de linha abaixo se referem ao commit auditado, antes das correções.
+
 ## O que o app é
 
 Launcher de menu bar para macOS 15+, feito em Swift com AppKit e SwiftUI. São 10 arquivos, cerca de 900 linhas e nenhuma dependência externa.
@@ -229,7 +231,7 @@ Cada lote é pequeno, independente e testável. A ordem importa entre os lotes 1
 
 | Lote | Itens | O que muda | Risco |
 |---|---|---|---|
-| **1. Proteger a seleção** | 1, 3, 4 | `AppCatalog` recebe as pastas pelo `init`; correções e testes | Baixo |
+| **1. Proteger a seleção** (feito) | 1, 3, 4 | `AppCatalog` recebe as pastas pelo `init`; correções e testes | Baixo |
 | **2. Evitar acidentes** | 2, 5, 12, 15 | Ações em massa com filtro e desfazer; lista estável; contagem correta | Médio |
 | **3. Primeiro uso e erros** | 6, 8, 11 | Painel abre se nada estiver marcado; avisos de falha; foco correto | Médio, requer Mac |
 | **4. Detecção de apps** | 7, 18, 19 | FSEvents; gravar só com mudança; Safari e links simbólicos | Médio |
@@ -237,7 +239,7 @@ Cada lote é pequeno, independente e testável. A ordem importa entre os lotes 1
 | **6. Acessibilidade e visual** | 9, 13, 14, 16, 17 | Teclado, VoiceOver, contraste, tooltips, atalho | Médio, requer Mac |
 | **7. Distribuição** | 10, 23 | LICENSE, checksums, CI, hardened runtime; notarização opcional | Baixo |
 
-**Decisões suas antes de começar:** app novo deve entrar marcado ou desmarcado (lote 1)? Vale pagar a conta Apple Developer (lote 7)? Qual licença (lote 7)?
+**Decisões suas:** app novo deve entrar marcado ou desmarcado (o lote 1 manteve marcado, só para a raiz de `/Applications` e `~/Applications`)? Vale pagar a conta Apple Developer (lote 7)? Qual licença (lote 7)?
 
 ## O que ficou sem analisar
 

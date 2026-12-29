@@ -9,12 +9,15 @@ DIST    := dist
 DMG     := $(DIST)/$(APP)-$(VERSION).dmg
 ZIP     := $(DIST)/$(APP)-$(VERSION).zip
 
-.PHONY: build universal app icon install run dist clean
+.PHONY: build test universal app icon install run dist clean
 
 build: $(BIN)
 
 $(BIN): $(SOURCES)
 	swift build -c release
+
+test:
+	swift test
 
 # Binário universal (Apple Silicon + Intel) para distribuir a outros Macs.
 # Sempre refaz: o build normal grava no mesmo caminho, só com arm64.

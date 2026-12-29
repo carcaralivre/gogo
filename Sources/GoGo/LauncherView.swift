@@ -37,6 +37,13 @@ struct LauncherView: View {
                 VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0).id("top")
                 VStack(alignment: .leading, spacing: 1) {
+                    if catalog.selectionWasReset {
+                        Text("Não foi possível ler sua seleção, e ela recomeçou vazia. O arquivo antigo foi guardado como state.json.bak.")
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    }
                     sectionHeader("Marcados", count: checked.count)
                     if checked.isEmpty {
                         emptyHint(trimmedQuery.isEmpty

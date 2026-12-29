@@ -3,16 +3,20 @@ import Combine
 import os
 
 /// Descobre os apps instalados, guarda quais estão marcados e observa as pastas
-/// para detectar apps novos. Só os desmarcados são persistidos, então qualquer app
-/// desconhecido entra marcado — exceto na primeira execução, que começa vazia.
+/// para detectar apps novos. App novo instalado direto em /Applications ou ~/Applications
+/// entra marcado; os do sistema e os de subpastas (onde ficam desinstaladores e afins)
+/// entram desmarcados. Na primeira execução nada vem marcado.
 @MainActor
 final class AppCatalog: ObservableObject {
+    /// Campo novo aqui precisa ser opcional: se a leitura do arquivo antigo falhar, a seleção se perde.
     private struct State: Codable {
         var known: [String] = []
         var unchecked: [String] = []
     }
 
     private(set) var apps: [InstalledApp] = []
+    /// O arquivo de estado existia mas não pôde ser lido, e a seleção recomeçou vazia.
+    private(set) var selectionWasReset = false
     private var unchecked: Set<String> = []
     private var known: Set<String> = []
     private var iconCache: [String: NSImage] = [:]
@@ -24,31 +28,27 @@ final class AppCatalog: ObservableObject {
     /// Chamado sempre que a lista ou o estado de marcação muda.
     var onChange: (() -> Void)?
 
-    private var userAppsURL: URL {
-        fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
-    }
+    private let roots: [(URL, AppSource)]
+    private let stateURL: URL
 
-    private var roots: [(URL, AppSource)] {
-        [
+    /// Os parâmetros existem para os testes; o app usa os padrões.
+    init(roots: [(URL, AppSource)]? = nil, stateURL: URL? = nil) {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        self.roots = roots ?? [
             (URL(fileURLWithPath: "/Applications", isDirectory: true), .local),
-            (userAppsURL, .user),
+            (home.appendingPathComponent("Applications", isDirectory: true), .user),
             (URL(fileURLWithPath: "/System/Applications", isDirectory: true), .system),
         ]
-    }
-
-    private var stateURL: URL {
-        fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        self.stateURL = stateURL ?? FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("GoGo", isDirectory: true)
             .appendingPathComponent("state.json")
-    }
-
-    init() {
         loadState()
     }
 
     func start() {
-        if !fm.fileExists(atPath: userAppsURL.path) {
-            try? fm.createDirectory(at: userAppsURL, withIntermediateDirectories: true)
+        for (url, source) in roots where source == .user && !fm.fileExists(atPath: url.path) {
+            try? fm.createDirectory(at: url, withIntermediateDirectories: true)
         }
         rescan()
         for (url, source) in roots where source != .system {
@@ -67,13 +67,17 @@ final class AppCatalog: ObservableObject {
     func setChecked(_ checked: Bool, id: String) {
         objectWillChange.send()
         if checked { unchecked.remove(id) } else { unchecked.insert(id) }
+        selectionWasReset = false
         saveState()
         onChange?()
     }
 
     func setAllChecked(_ checked: Bool) {
         objectWillChange.send()
-        unchecked = checked ? [] : Set(apps.map(\.id))
+        // Só mexe nos apps visíveis: a escolha feita para um app ausente continua guardada.
+        let ids = apps.map(\.id)
+        if checked { unchecked.subtract(ids) } else { unchecked.formUnion(ids) }
+        selectionWasReset = false
         saveState()
         onChange?()
     }
@@ -108,18 +112,23 @@ final class AppCatalog: ObservableObject {
         let newApps = ids.subtracting(known).compactMap { found[$0] }
         if firstRun {
             // Primeira execução: nada marcado, pra o primeiro clique não abrir dezenas de apps.
-            // Daqui em diante, qualquer app novo detectado entra marcado.
             unchecked = ids
         } else if !newApps.isEmpty {
+            unchecked.formUnion(newApps.filter { !entersChecked($0) }.map(\.id))
             let names = newApps.map(\.name).joined(separator: ", ")
-            log.notice("Novos apps detectados (já marcados): \(names, privacy: .public)")
+            log.notice("Novos apps detectados: \(names, privacy: .public)")
         }
-        known = ids
-        unchecked.formIntersection(ids)
+        // Nunca esquece um app: durante uma atualização ele some por um instante e, se fosse
+        // esquecido, voltaria como novo, perdendo a escolha do usuário.
+        known.formUnion(ids)
         iconCache = iconCache.filter { ids.contains($0.key) }
         saveState()
         onChange?()
         return newApps
+    }
+
+    private func entersChecked(_ app: InstalledApp) -> Bool {
+        app.source != .system && !app.inSubfolder
     }
 
     private func scheduleRescan() {
@@ -138,7 +147,7 @@ final class AppCatalog: ObservableObject {
 
         for item in items {
             if item.pathExtension == "app" {
-                guard let app = makeApp(url: item, source: source) else { continue }
+                guard let app = makeApp(url: item, source: source, inSubfolder: depth > 0) else { continue }
                 if found[app.id] == nil { found[app.id] = app }
             } else if depth == 0,
                       (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
@@ -159,26 +168,44 @@ final class AppCatalog: ObservableObject {
                 ? fileName
                 : "\(fileName) (\(app.url.deletingLastPathComponent().lastPathComponent))"
             return InstalledApp(id: app.id, name: name, url: app.url,
-                                bundleIdentifier: app.bundleIdentifier, source: app.source)
+                                bundleIdentifier: app.bundleIdentifier, source: app.source,
+                                inSubfolder: app.inSubfolder)
         }
     }
 
-    private func makeApp(url: URL, source: AppSource) -> InstalledApp? {
+    private func makeApp(url: URL, source: AppSource, inSubfolder: Bool) -> InstalledApp? {
         guard let bundle = Bundle(url: url), bundle.executableURL != nil else { return nil }
         let bundleID = bundle.bundleIdentifier
         var name = fm.displayName(atPath: url.path)
         if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
         return InstalledApp(id: bundleID ?? url.path, name: name, url: url,
-                            bundleIdentifier: bundleID, source: source)
+                            bundleIdentifier: bundleID, source: source, inSubfolder: inSubfolder)
     }
 
     // MARK: Persistência
 
     private func loadState() {
-        guard let data = try? Data(contentsOf: stateURL),
-              let state = try? JSONDecoder().decode(State.self, from: data) else { return }
-        known = Set(state.known)
-        unchecked = Set(state.unchecked)
+        guard fm.fileExists(atPath: stateURL.path) else { return }
+        do {
+            let state = try JSONDecoder().decode(State.self, from: Data(contentsOf: stateURL))
+            known = Set(state.known)
+            unchecked = Set(state.unchecked)
+        } catch {
+            log.error("Estado ilegível, a seleção recomeça vazia: \(error.localizedDescription, privacy: .public)")
+            selectionWasReset = true
+            backUpUnreadableState()
+        }
+    }
+
+    /// Guarda o arquivo ilegível antes que o próximo `saveState` o sobrescreva.
+    private func backUpUnreadableState() {
+        let backup = stateURL.appendingPathExtension("bak")
+        do {
+            if fm.fileExists(atPath: backup.path) { try fm.removeItem(at: backup) }
+            try fm.moveItem(at: stateURL, to: backup)
+        } catch {
+            log.error("Falha ao guardar o estado ilegível: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func saveState() {
