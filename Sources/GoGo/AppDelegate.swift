@@ -96,8 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // O próprio clique no ícone já fecha o painel (.transient); não reabrir em seguida.
             if !popover.justClosed { toggleList() }
         } else {
-            // Fora do clique: um alerta aberto aqui dentro deixaria o ícone destacado até ser fechado.
-            DispatchQueue.main.async { self.launchAll() }
+            launchAll()
         }
     }
 
@@ -142,11 +141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if popover.isShown { popover.close() }
         let pending = Launcher.pending(from: catalog)
-        guard confirmLaunch(of: pending.count) else { return }
-        pulse()
-        Task {
-            let failed = await Launcher.launch(pending)
-            if !failed.isEmpty { showFailure(of: failed) }
+        confirmLaunch(of: pending.count) { [self] in
+            pulse()
+            Task {
+                let failed = await Launcher.launch(pending)
+                if !failed.isEmpty { showFailure(of: failed) }
+            }
         }
     }
 
@@ -159,16 +159,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             : "Não foi possível abrir \(names.count) apps"
         let list = names.count == 1 ? "" : names.joined(separator: ", ") + ".\n\n"
         alert.informativeText = list + "O app pode ter sido removido ou bloqueado pelo macOS. Tente abri-lo pelo Finder para ver o motivo."
-        _ = show(alert)
+        show(alert)
     }
 
     /// Acima disso, abrir tudo provavelmente não era a intenção.
     private static let confirmationThreshold = 15
     private static let skipConfirmationKey = "skipLaunchConfirmation"
 
-    private func confirmLaunch(of count: Int) -> Bool {
+    private func confirmLaunch(of count: Int, then launch: @escaping () -> Void) {
         guard count > Self.confirmationThreshold,
-              !UserDefaults.standard.bool(forKey: Self.skipConfirmationKey) else { return true }
+              !UserDefaults.standard.bool(forKey: Self.skipConfirmationKey) else { return launch() }
         let alert = NSAlert()
         alert.messageText = "Abrir \(count) apps de uma vez?"
         alert.informativeText = "Eles estão marcados no GoGo e ainda não estão abertos."
@@ -177,21 +177,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = "Não perguntar de novo"
-        guard show(alert) == .alertFirstButtonReturn else { return false }
-        if alert.suppressionButton?.state == .on {
-            UserDefaults.standard.set(true, forKey: Self.skipConfirmationKey)
+        show(alert) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            if alert.suppressionButton?.state == .on {
+                UserDefaults.standard.set(true, forKey: Self.skipConfirmationKey)
+            }
+            launch()
         }
-        return true
     }
 
-    private func show(_ alert: NSAlert) -> NSApplication.ModalResponse {
+    /// O alerta abre pelo run loop, e não direto daqui: quem chama pode estar num bloco da fila
+    /// principal (atalho, Task), e ela ficaria parada enquanto o alerta estivesse aberto. Nessa
+    /// situação o AppKit às vezes deixa de responder ao Esc.
+    private func show(_ alert: NSAlert, then completion: @escaping (NSApplication.ModalResponse) -> Void = { _ in }) {
         isShowingAlert = true
-        defer { isShowingAlert = false }
-        let previous = popover.takePreviousApp()
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
-        previous?.activate()
-        return response
+        RunLoop.main.perform { [self] in
+            MainActor.assumeIsolated {
+                let previous = popover.takePreviousApp()
+                NSApp.activate(ignoringOtherApps: true)
+                let response = alert.runModal()
+                isShowingAlert = false
+                previous?.activate()
+                completion(response)
+            }
+        }
     }
 
     /// Feedback visual rápido no ícone ao disparar.

@@ -49,7 +49,7 @@ jobs:
           wins() { osascript -e 'tell application "System Events" to tell process "GoGo" to get {name, role, subrole, focused} of windows' 2>&1 | sed "s/^/PROBE [$1] janelas: /"; }
           setst um; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 4
           for n in 1 2; do
-            cliclick rc:$X,12; sleep 2; cliclick c:932,185; sleep 1; cliclick c:887,270; sleep 3; shot login-$n; front login-$n
+            cliclick rc:$X,12; sleep 2; cliclick c:932,185; sleep 1; cliclick c:887,270; sleep 3; cliclick c:932,185; sleep 1; shot login-$n; cliclick kp:esc; sleep .5
             cliclick c:400,300; sleep 1
           done
           pkill -x GoGo; sleep 1; setst todos; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 3; open -a Calendar; sleep 6; cliclick kp:return; sleep 2
@@ -57,6 +57,15 @@ jobs:
             cliclick c:$X,12; sleep 2; wins "alerta-$n"; cliclick kp:esc; sleep 1; wins "esc-$n"; front "esc-$n"
           done
           shot fim-esc
+          cliclick kp:esc; sleep 1
+          for n in 1 2 3; do
+            cliclick kd:ctrl,alt,cmd t:g ku:ctrl,alt,cmd; sleep 2; wins "atalho-$n"; cliclick kp:esc; sleep 1; wins "atalho-esc-$n"; front "atalho-esc-$n"
+          done
+          Q=/Applications/Quebrado.app/Contents; mkdir -p $Q/MacOS; echo nada > $Q/MacOS/q; chmod +x $Q/MacOS/q
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string x.quebrado' -c 'Add :CFBundleExecutable string q' -c 'Add :CFBundlePackageType string APPL' $Q/Info.plist >/dev/null
+          pkill -x GoGo; sleep 1; python3 -c "import json,sys;d=json.load(open(sys.argv[1]));d['unchecked']=d['known'];json.dump(d,open(sys.argv[1],'w'))" "$ST"
+          open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 4
+          cliclick c:$X,12; sleep 5; wins falha; shot falha; cliclick kp:return; sleep 1; wins falha-ok; front falha-ok
           for f in *.png; do
             sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null
             echo "IMG $f $(base64 -i "$f.jpg" | tr -d '\n')"
