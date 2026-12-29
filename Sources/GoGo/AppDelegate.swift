@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private let catalog = AppCatalog()
     private var isReady = false
+    private var lastURLLaunch = Date.distantPast
     /// Evita empilhar alertas se o atalho for apertado com um já aberto.
     private var isShowingAlert = false
     /// URLs que chegaram antes do fim da inicialização (ex.: `open gogo://launch` com o app fechado).
@@ -62,21 +63,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for url in urls where url.scheme?.lowercased() == "gogo" {
             switch url.host?.lowercased() {
             case "launch", "open", "go":
-                launchAll()
+                launchFromURL()
             case "menu", "list":
                 toggleList()
                 if wantsOthers(url) { expandOthersSoon() }
                 applyQuery(from: url)
-            case "snapshot":
-                let out = FileManager.default.temporaryDirectory.appendingPathComponent("gogo-snapshot.png")
-                if !popover.isShown { toggleList() }
-                scrollToBottomIfAsked(url)
-                if wantsOthers(url) { expandOthersSoon() }
-                applyQuery(from: url)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                    self?.popover.snapshot(to: out)
-                    self?.log.notice("Snapshot em \(out.path, privacy: .public)")
-                }
             default:
                 log.error("URL desconhecida: \(url.absoluteString, privacy: .public)")
             }
@@ -110,21 +101,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func scrollToBottomIfAsked(_ url: URL) {
-        let asked = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.contains { $0.name == "bottom" && $0.value != "0" } ?? false
-        guard asked else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.popover.scrollToBottom()
-        }
-    }
-
     private func applyQuery(from url: URL) {
         guard let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "q" })?.value, !q.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             self?.popover.setQuery(q)
         }
+    }
+
+    /// Qualquer página ou app pode chamar gogo://launch; o intervalo impede que um laço
+    /// fique reabrindo o que o usuário fecha.
+    private func launchFromURL() {
+        guard Date().timeIntervalSince(lastURLLaunch) > 5 else { return }
+        lastURLLaunch = Date()
+        launchAll()
     }
 
     private func launchAll() {

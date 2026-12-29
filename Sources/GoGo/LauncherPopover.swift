@@ -15,7 +15,6 @@ final class PopoverState: ObservableObject {
         let text: String
         var canUndo = false
     }
-    @Published var scrollToBottomRequest = 0
     @Published var scrollToTopRequest = 0
 
     /// Volta ao estado inicial: busca vazia, lista no topo e "Não marcados" recolhido,
@@ -106,21 +105,8 @@ final class LauncherPopover: NSObject, NSPopoverDelegate {
         state.setOthersExpanded(expanded)
     }
 
-    /// Diagnóstico: rola até o fim da lista (simula o usuário no fim de "Marcados").
-    func scrollToBottom() {
-        state.scrollToBottomRequest += 1
-    }
-
     func setQuery(_ query: String) {
         state.query = query
-    }
-
-    /// Renderiza o conteúdo atual em PNG (diagnóstico: `gogo://snapshot`).
-    func snapshot(to url: URL) {
-        guard let view = popover.contentViewController?.view,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
     func popoverWillClose(_ notification: Notification) {

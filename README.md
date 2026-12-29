@@ -18,7 +18,7 @@ Fontes de apps: `/Applications`, `~/Applications` e `/System/Applications` (incl
 Requer Xcode (Swift 6). Não precisa de projeto Xcode; é um Swift Package.
 
 ```bash
-make install   # compila, gera o ícone, monta GoGo.app, instala em /Applications e abre
+make install   # compila, monta GoGo.app, instala em /Applications e abre
 ```
 
 Outros alvos: `make app` (só monta `build/GoGo.app`), `make run` (roda de `build/`), `make icon` (regenera `Resources/AppIcon.icns`), `make dist` (DMG e zip para distribuir), `make test` (testes), `make clean`.

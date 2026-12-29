@@ -32,9 +32,6 @@ final class AppCatalog: ObservableObject {
     private let log = Logger(subsystem: "com.eduardo.GoGo", category: "catalog")
     private let fm = FileManager.default
 
-    /// Chamado sempre que a lista ou o estado de marcação muda.
-    var onChange: (() -> Void)?
-
     private let roots: [(URL, AppSource)]
     private let stateURL: URL
 
@@ -74,7 +71,6 @@ final class AppCatalog: ObservableObject {
         if checked { unchecked.remove(id) } else { unchecked.insert(id) }
         selectionWasReset = false
         saveState()
-        onChange?()
     }
 
     struct BulkChange {
@@ -110,7 +106,6 @@ final class AppCatalog: ObservableObject {
         selectionWasReset = false
         freezeSections()
         saveState()
-        onChange?()
     }
 
     // MARK: Seções do painel
@@ -138,9 +133,7 @@ final class AppCatalog: ObservableObject {
 
     // MARK: Scan
 
-    /// Reescaneia as pastas. Retorna os apps que apareceram desde o último scan.
-    @discardableResult
-    func rescan() -> [InstalledApp] {
+    func rescan() {
         objectWillChange.send()
         var found: [String: InstalledApp] = [:]
         for (root, source) in roots {
@@ -168,8 +161,6 @@ final class AppCatalog: ObservableObject {
         checkedSection.formUnion(newApps.filter { isChecked($0) }.map(\.id))
         iconCache = iconCache.filter { ids.contains($0.key) }
         saveState()
-        onChange?()
-        return newApps
     }
 
     private func entersChecked(_ app: InstalledApp) -> Bool {

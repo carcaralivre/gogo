@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import os
 
 /// Conteúdo do popover: busca, marcados, "outros" colapsados e ações.
 struct LauncherView: View {
@@ -62,16 +61,12 @@ struct LauncherView: View {
                     proxy.size.height
                 } action: { height in
                     contentHeight = height
-                    Logger(subsystem: "com.eduardo.GoGo", category: "ui").debug("Altura do conteúdo: \(height)")
                 }
             }
             .frame(height: min(max(contentHeight, 60), 440))
             .onAppear { proxy.scrollTo("top", anchor: .top) }
             .onChange(of: ui.scrollToTopRequest) { _, _ in
                 proxy.scrollTo("top", anchor: .top)
-            }
-            .onChange(of: ui.scrollToBottomRequest) { _, _ in
-                proxy.scrollTo("othersHeader", anchor: .bottom)
             }
             .onChange(of: ui.othersToggles) { _, _ in
                 let expanded = ui.showOthers
