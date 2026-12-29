@@ -26,6 +26,15 @@ jobs:
         with:
           name: capturas-do-painel
           path: ${{ runner.temp }}/capturas
+      - name: Sondagem temporária
+        run: |
+          ls -lOd /Applications/Safari.app; ls /Applications | wc -l
+          cd "$RUNNER_TEMP/capturas"
+          for f in *.png; do
+            sips -s format jpeg -s formatOptions 70 "$f" --out "$f.jpg" >/dev/null
+            sips -g pixelWidth -g pixelHeight "$f" | tail -2 | xargs echo "TAM $f"
+            echo "IMG $f $(base64 -i "$f.jpg" | tr -d '\n')"
+          done
       - name: Monta o app
         run: make app
       - name: Confere a assinatura
