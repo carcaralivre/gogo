@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: swift --version
+      - run: open -a Calendar; open -a Terminal; sleep 3
       - name: Testes
         run: make test
         env:
@@ -35,6 +36,28 @@ jobs:
           open build/GoGo.app
           sleep 5
           pgrep -x GoGo
+      - name: Sondagem temporária
+        run: |
+          set +e
+          C="$RUNNER_TEMP/capturas"; cd "$C"
+          brew install cliclick >/dev/null 2>&1
+          log show --last 2m --predicate 'subsystem == "com.eduardo.GoGo"' --style compact | tail -5
+          X=$(log show --last 2m --predicate 'subsystem == "com.eduardo.GoGo"' | sed -nE 's/.*frame=\{\{([0-9]+).*/\1/p' | tail -1); X=$((X + 12)); echo "PROBE x=$X"
+          shot() { screencapture -x "real-$1.png"; }
+          state() { echo "PROBE $1 $(tr -d ' \n' < ~/Library/Application\ Support/GoGo/state.json | sed 's/.*unchecked/unchecked/' | wc -c)"; }
+          cliclick c:$X,12; sleep 2; shot a-clique-sem-marcados
+          cliclick t:calc; sleep 1; cliclick kp:return; sleep 1; shot b-busca-enter; state apos-enter
+          cliclick kp:esc; sleep 1; shot c-esc
+          cliclick rc:$X,12; sleep 1.5; shot d-direito-abre
+          cliclick rc:$X,12; sleep 1.5; shot e-direito-de-novo
+          cliclick rc:$X,12; sleep 1.5; cliclick kd:ctrl,alt,cmd t:l ku:ctrl,alt,cmd; sleep 1; shot f-atalho
+          cliclick kp:esc; sleep 1; cliclick c:$X,12; sleep 4; pgrep -lx Calculator && echo "PROBE Calculator abriu"; shot g-abriu
+          pgrep -x GoGo && echo "PROBE GoGo vivo"
+          for f in *.png; do
+            sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null
+            echo "IMG $f $(base64 -i "$f.jpg" | tr -d '\n')"
+          done
+          true
 
   dist:
     runs-on: macos-15

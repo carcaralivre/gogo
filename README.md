@@ -8,6 +8,7 @@ Launcher nativo de menu bar para macOS. Fica como um ícone `>>` na barra superi
 - **Marcar/Desmarcar todos** ficam na engrenagem, valem só para os resultados quando há busca e podem ser desfeitos enquanto o painel está aberto.
 - Acima de 15 apps a abrir de uma vez, o GoGo pede confirmação.
 - Abrir o GoGo de novo pelo Finder ou Spotlight também mostra a lista, útil se o ícone ficar escondido pelo notch.
+- **Teclado**: ⌃⌥⌘L mostra a lista. Digite para buscar, use ↑ ↓ para escolher, Enter para marcar ou desmarcar e Esc para fechar.
 - Opção **Iniciar com o macOS** no menu.
 - URL scheme: `open gogo://launch` dispara o mesmo que o clique esquerdo; `open gogo://menu` abre/fecha o painel (bom para Atalhos, Raycast, scripts).
 

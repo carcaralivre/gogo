@@ -159,6 +159,31 @@ final class AppCatalogTests {
         #expect(catalog.sections(matching: "").checked.map(\.id) == ["zoom"])
     }
 
+    // MARK: Teclado
+
+    @Test func setasEEnterAlternamApps() {
+        let catalog = openCatalog()
+        let state = PopoverState()
+        state.showOthers = true
+        state.toggleHighlighted(in: catalog)
+        #expect(checked(catalog).isEmpty, "sem linha escolhida nem busca, Enter não faz nada")
+
+        state.moveHighlight(by: 1, in: catalog)
+        state.moveHighlight(by: 1, in: catalog)
+        state.toggleHighlighted(in: catalog)
+        #expect(checked(catalog) == ["slack"])  // mail, slack, zoom
+        state.moveHighlight(by: 5, in: catalog)
+        #expect(state.highlightedID == "zoom")
+    }
+
+    @Test func enterNaBuscaAlternaOPrimeiroResultado() {
+        let catalog = openCatalog()
+        let state = PopoverState()
+        state.query = " zo "
+        state.toggleHighlighted(in: catalog)
+        #expect(checked(catalog) == ["zoom"])
+    }
+
     // MARK: Abertura
 
     @Test func soAbreOsMarcadosQueNaoEstaoRodando() {

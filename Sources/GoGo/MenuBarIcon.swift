@@ -20,6 +20,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
+        image.accessibilityDescription = "GoGo"
         return image
     }
 }

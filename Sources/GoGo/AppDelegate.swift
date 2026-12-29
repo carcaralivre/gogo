@@ -6,7 +6,8 @@ import os
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: LauncherPopover!
-    private var hotKey: HotKey?
+    private var launchHotKey: HotKey?
+    private var listHotKey: HotKey?
     private let catalog = AppCatalog()
     private var isReady = false
     private var lastURLLaunch = Date.distantPast
@@ -20,19 +21,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = MenuBarIcon.make()
-            button.toolTip = "GoGo — clique: abre os apps marcados · botão direito: menu · ⌃⌥⌘G"
+            button.toolTip = "GoGo — clique: abre os apps marcados · botão direito: lista"
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.setAccessibilityLabel("GoGo: abrir apps marcados")
+            // O VoiceOver não tem clique direito, então a lista precisa de uma ação própria.
+            button.setAccessibilityCustomActions([
+                NSAccessibilityCustomAction(name: "Mostrar lista de apps") { [weak self] in
+                    self?.toggleList()
+                    return true
+                },
+            ])
         }
 
         popover = LauncherPopover(catalog: catalog, statusItem: statusItem) { [weak self] in self?.launchAll() }
 
         catalog.start()
 
-        hotKey = HotKey(keyCode: kVK_ANSI_G, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
-            self?.launchAll()
+        let modifiers = controlKey | optionKey | cmdKey
+        launchHotKey = HotKey(keyCode: kVK_ANSI_G, modifiers: modifiers) { [weak self] in self?.launchAll() }
+        listHotKey = HotKey(keyCode: kVK_ANSI_L, modifiers: modifiers) { [weak self] in
+            guard let self, !isShowingAlert else { return }
+            toggleList()
         }
+        popover.launchShortcutAvailable = launchHotKey?.isRegistered == true
+        if launchHotKey?.isRegistered != true { log.error("Atalho ⌃⌥⌘G indisponível") }
+        if listHotKey?.isRegistered != true { log.error("Atalho ⌃⌥⌘L indisponível") }
 
         let frame = statusItem.button?.window?.frame ?? .zero
         log.notice("GoGo pronto: \(self.catalog.apps.count) apps, item visível=\(self.statusItem.isVisible), frame=\(NSStringFromRect(frame), privacy: .public)")

@@ -14,11 +14,12 @@ struct LauncherView: View {
 
     @State private var running = RunningApps()
 
-    private var trimmedQuery: String { ui.query.trimmingCharacters(in: .whitespaces) }
-    private var isSearching: Bool { !trimmedQuery.isEmpty }
+    private var trimmedQuery: String { ui.trimmedQuery }
+    private var isSearching: Bool { ui.isSearching }
 
     var body: some View {
         let (checked, others) = catalog.sections(matching: trimmedQuery)
+        let highlighted = ui.highlighted(in: catalog)?.id
         VStack(spacing: 0) {
             searchBar
             Divider()
@@ -38,7 +39,7 @@ struct LauncherView: View {
                     if checked.isEmpty {
                         emptyHint(checkedHint)
                     }
-                    ForEach(checked) { row(for: $0) }
+                    ForEach(checked) { row(for: $0, highlighted: $0.id == highlighted) }
 
                     othersHeader(count: others.count)
                         .id("othersHeader")
@@ -49,7 +50,7 @@ struct LauncherView: View {
                                           ? "Nenhum não marcado com esse nome."
                                           : "Todos os apps estão marcados.")
                             }
-                            ForEach(others) { row(for: $0) }
+                            ForEach(others) { row(for: $0, highlighted: $0.id == highlighted) }
                         }
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }
@@ -67,6 +68,9 @@ struct LauncherView: View {
             .onAppear { proxy.scrollTo("top", anchor: .top) }
             .onChange(of: ui.scrollToTopRequest) { _, _ in
                 proxy.scrollTo("top", anchor: .top)
+            }
+            .onChange(of: ui.highlightedID) { _, id in
+                if let id { proxy.scrollTo(id) }
             }
             .onChange(of: ui.othersToggles) { _, _ in
                 let expanded = ui.showOthers
@@ -103,9 +107,9 @@ struct LauncherView: View {
 
     // MARK: Partes
 
-    private func row(for app: InstalledApp) -> some View {
+    private func row(for app: InstalledApp, highlighted: Bool) -> some View {
         let isChecked = catalog.isChecked(app)
-        return AppRow(app: app, checked: isChecked, icon: catalog.icon(for: app), running: running.contains(app)) {
+        return AppRow(app: app, checked: isChecked, icon: catalog.icon(for: app), running: running.contains(app), highlighted: highlighted) {
             catalog.setChecked(!isChecked, id: app.id)
         }
     }
@@ -165,6 +169,7 @@ struct LauncherView: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Limpar busca")
             }
         }
         .padding(.horizontal, 12)
@@ -187,6 +192,7 @@ struct LauncherView: View {
 
     private func othersHeader(count: Int) -> some View {
         Button {
+            guard !isSearching else { return }  // Na busca a seção fica sempre aberta.
             catalog.freezeSections()
             ui.setOthersExpanded(!ui.showOthers)
         } label: {
@@ -206,7 +212,7 @@ struct LauncherView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isSearching)  // Na busca a seção fica sempre aberta.
+        .accessibilityValue(ui.showOthers || isSearching ? "expandido" : "recolhido")
         .padding(.horizontal, 6)
         .padding(.top, 12)
         .padding(.bottom, 3)
@@ -215,7 +221,7 @@ struct LauncherView: View {
     private func emptyHint(_ text: String) -> some View {
         Text(text)
             .font(.callout)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
     }
@@ -228,10 +234,13 @@ struct LauncherView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "forward.fill")
                     Text(launchLabel)
-                    Text("⌃⌥⌘G").font(.caption2).foregroundStyle(.secondary)
+                    if ui.launchShortcutAvailable {
+                        Text("⌃⌥⌘G").font(.caption2).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
-            .keyboardShortcut("g", modifiers: [.control, .option, .command])
+            .help(ui.launchShortcutAvailable ? "" : "O atalho ⌃⌥⌘G não está disponível: outro app já o usa.")
             .disabled(Launcher.pending(from: catalog, running: running).isEmpty)
 
             Spacer()
@@ -253,6 +262,7 @@ struct LauncherView: View {
             } label: {
                 Image(systemName: "gearshape")
             }
+            .accessibilityLabel("Opções")
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
@@ -265,7 +275,7 @@ struct LauncherView: View {
         onClose(false)
         NSApp.activate(ignoringOtherApps: true)
         let credits = NSAttributedString(
-            string: "Launcher de menu bar.\nClique: abre os apps marcados\nBotão direito: lista\nAtalho: ⌃⌥⌘G",
+            string: "Launcher de menu bar.\nClique: abre os apps marcados\nBotão direito: lista\n⌃⌥⌘G abre os apps, ⌃⌥⌘L mostra a lista",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
         )
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
@@ -278,6 +288,7 @@ private struct AppRow: View {
     let checked: Bool
     let icon: NSImage
     let running: Bool
+    let highlighted: Bool
     let toggle: () -> Void
 
     @State private var hovering = false
@@ -292,23 +303,29 @@ private struct AppRow: View {
                 Image(nsImage: icon)
                     .resizable()
                     .frame(width: 18, height: 18)
-                Text(app.name).lineLimit(1)
+                Text(app.name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 if running {
-                    Text("aberto")
-                        .font(.caption2)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.green.opacity(0.18)))
-                        .foregroundStyle(.green)
+                    HStack(spacing: 4) {
+                        Circle().fill(.green).frame(width: 6, height: 6)
+                        Text("aberto").font(.caption2)
+                    }
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
                 }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 6)
-                .fill(hovering ? Color.primary.opacity(0.08) : Color.clear))
+                .fill(highlighted ? Color.accentColor.opacity(0.22)
+                      : hovering ? Color.primary.opacity(0.08) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .help(app.url.path)
+        .accessibilityLabel(running ? "\(app.name), aberto" : app.name)
+        .accessibilityValue(checked ? "marcado" : "desmarcado")
+        .accessibilityAddTraits(.isToggle)
     }
 }
