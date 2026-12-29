@@ -13,22 +13,13 @@ struct LauncherView: View {
     @State private var loginEnabled = LoginItem.isEnabled
     @FocusState private var searchFocused: Bool
 
-    private var runningIDs: Set<String> {
-        Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-    }
+    @State private var running = RunningApps()
 
     private var trimmedQuery: String { ui.query.trimmingCharacters(in: .whitespaces) }
-
-    private func matches(_ app: InstalledApp) -> Bool {
-        trimmedQuery.isEmpty || app.name.localizedCaseInsensitiveContains(trimmedQuery)
-    }
-
-    private var checked: [InstalledApp] { catalog.apps.filter { catalog.isChecked($0) && matches($0) } }
-    private var others: [InstalledApp] { catalog.apps.filter { !catalog.isChecked($0) && matches($0) } }
-    private var checkedCount: Int { catalog.checkedApps.count }
+    private var isSearching: Bool { !trimmedQuery.isEmpty }
 
     var body: some View {
-        let running = runningIDs
+        let (checked, others) = catalog.sections(matching: trimmedQuery)
         VStack(spacing: 0) {
             searchBar
             Divider()
@@ -46,32 +37,20 @@ struct LauncherView: View {
                     }
                     sectionHeader("Marcados", count: checked.count)
                     if checked.isEmpty {
-                        emptyHint(trimmedQuery.isEmpty
-                                  ? "Nenhum app marcado. Abra \"Não marcados\" e escolha."
-                                  : "Nenhum marcado com esse nome.")
+                        emptyHint(checkedHint)
                     }
-                    ForEach(checked) { app in
-                        AppRow(app: app, checked: true, icon: catalog.icon(for: app),
-                               running: app.bundleIdentifier.map(running.contains) ?? false) {
-                            catalog.setChecked(false, id: app.id)
-                        }
-                    }
+                    ForEach(checked) { row(for: $0) }
 
-                    othersHeader
+                    othersHeader(count: others.count)
                         .id("othersHeader")
-                    if ui.showOthers || !trimmedQuery.isEmpty {
+                    if ui.showOthers || isSearching {
                         Group {
                             if others.isEmpty {
-                                emptyHint(trimmedQuery.isEmpty
-                                          ? "Todos os apps estão marcados."
-                                          : "Nenhum não marcado com esse nome.")
+                                emptyHint(isSearching
+                                          ? "Nenhum não marcado com esse nome."
+                                          : "Todos os apps estão marcados.")
                             }
-                            ForEach(others) { app in
-                                AppRow(app: app, checked: false, icon: catalog.icon(for: app),
-                                       running: app.bundleIdentifier.map(running.contains) ?? false) {
-                                    catalog.setChecked(true, id: app.id)
-                                }
-                            }
+                            ForEach(others) { row(for: $0) }
                         }
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }
@@ -108,18 +87,74 @@ struct LauncherView: View {
                 }
             }
             }
+            if let message = ui.bulkMessage {
+                Divider()
+                undoBar(message)
+            }
             Divider()
             footer
         }
         .frame(width: 340)
+        .onChange(of: trimmedQuery) { _, _ in catalog.freezeSections() }
+        .onReceive(NSWorkspace.shared.publisher(for: \.runningApplications)) { running = RunningApps($0) }
         .onAppear {
             loginEnabled = LoginItem.isEnabled
+            running = RunningApps()
             DispatchQueue.main.async { searchFocused = true }
         }
         .onExitCommand { onClose() }
     }
 
     // MARK: Partes
+
+    private func row(for app: InstalledApp) -> some View {
+        let isChecked = catalog.isChecked(app)
+        return AppRow(app: app, checked: isChecked, icon: catalog.icon(for: app), running: running.contains(app)) {
+            catalog.setChecked(!isChecked, id: app.id)
+        }
+    }
+
+    private var checkedHint: String {
+        if isSearching { return "Nenhum marcado com esse nome." }
+        return catalog.checkedApps.isEmpty
+            ? "Nenhum app marcado. Abra \"Não marcados\" e escolha."
+            : "Os apps que você marcou aparecem aqui na próxima vez."
+    }
+
+    private func undoBar(_ message: String) -> some View {
+        HStack {
+            Text(message).font(.callout)
+            Spacer()
+            Button("Desfazer") {
+                catalog.undoBulkChange()
+                ui.bulkMessage = nil
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+    }
+
+    private func bulkButton(checking: Bool) -> some View {
+        let targets = catalog.bulkTargets(checking: checking, query: trimmedQuery)
+        let verb = checking ? "Marcar" : "Desmarcar"
+        let scope = isSearching
+            ? (targets.count == 1 ? "1 resultado" : "\(targets.count) resultados")
+            : (checking ? "todos, menos os do macOS" : "todos")
+        return Button("\(verb) \(scope)") {
+            let count = catalog.setChecked(checking, all: targets)
+            guard count > 0 else { return }
+            let done = checking ? "marcado" : "desmarcado"
+            ui.bulkMessage = count == 1 ? "1 app \(done)." : "\(count) apps \(done)s."
+        }
+        .disabled(targets.isEmpty)
+    }
+
+    /// Conta o que o botão vai abrir de fato, não o total de marcados.
+    private var launchLabel: String {
+        let pending = Launcher.pending(from: catalog, running: running).count
+        if pending == 0 { return catalog.checkedApps.isEmpty ? "Nenhum app marcado" : "Todos já abertos" }
+        return pending == 1 ? "Abrir 1 app" : "Abrir \(pending) apps"
+    }
 
     private var searchBar: some View {
         HStack(spacing: 6) {
@@ -152,18 +187,19 @@ struct LauncherView: View {
         .padding(.bottom, 3)
     }
 
-    private var othersHeader: some View {
+    private func othersHeader(count: Int) -> some View {
         Button {
+            catalog.freezeSections()
             ui.setOthersExpanded(!ui.showOthers)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
-                    .rotationEffect(.degrees(ui.showOthers || !trimmedQuery.isEmpty ? 90 : 0))
+                    .rotationEffect(.degrees(ui.showOthers || isSearching ? 90 : 0))
                     .animation(.easeInOut(duration: 0.2), value: ui.showOthers)
                     .foregroundStyle(.secondary)
                 Text("Não marcados").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("\(others.count)").font(.caption2.weight(.semibold))
+                Text("\(count)").font(.caption2.weight(.semibold))
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Capsule().fill(Color.secondary.opacity(0.15)))
                     .foregroundStyle(.secondary)
@@ -172,6 +208,7 @@ struct LauncherView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isSearching)  // Na busca a seção fica sempre aberta.
         .padding(.horizontal, 6)
         .padding(.top, 12)
         .padding(.bottom, 3)
@@ -192,18 +229,18 @@ struct LauncherView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "forward.fill")
-                    Text(checkedCount == 1 ? "Abrir 1 app" : "Abrir \(checkedCount) apps")
+                    Text(launchLabel)
                     Text("⌃⌥⌘G").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .keyboardShortcut("g", modifiers: [.control, .option, .command])
-            .disabled(checkedCount == 0)
+            .disabled(Launcher.pending(from: catalog, running: running).isEmpty)
 
             Spacer()
 
             Menu {
-                Button("Marcar todos") { catalog.setAllChecked(true) }
-                Button("Desmarcar todos") { catalog.setAllChecked(false) }
+                bulkButton(checking: true)
+                bulkButton(checking: false)
                 Divider()
                 Toggle("Iniciar com o macOS", isOn: Binding(
                     get: { loginEnabled },

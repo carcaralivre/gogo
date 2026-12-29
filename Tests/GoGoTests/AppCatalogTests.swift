@@ -110,17 +110,63 @@ final class AppCatalogTests {
         catalog.setChecked(true, id: "slack")
         try whileMissing("zoom", in: local) {
             catalog.rescan()
-            catalog.setAllChecked(true)
+            catalog.setChecked(true, all: catalog.apps)
         }
         catalog.rescan()
         #expect(checked(catalog) == ["slack", "mail"])
 
         try whileMissing("slack", in: local) {
             catalog.rescan()
-            catalog.setAllChecked(false)
+            catalog.setChecked(false, all: catalog.apps)
         }
         catalog.rescan()
         #expect(checked(catalog) == ["slack"])
+    }
+
+    // MARK: Ações em massa
+
+    @Test func marcarTodosDeixaOSistemaDeForaEComBuscaSoPegaResultados() {
+        let catalog = openCatalog()
+        #expect(Set(catalog.bulkTargets(checking: true, query: "").map(\.id)) == ["slack", "zoom"])
+        #expect(catalog.bulkTargets(checking: false, query: "").count == 3)
+        #expect(catalog.bulkTargets(checking: true, query: "SLA").map(\.id) == ["slack"])
+        #expect(catalog.bulkTargets(checking: true, query: "mail").map(\.id) == ["mail"])
+    }
+
+    @Test func desfazerRestauraASelecaoAnterior() {
+        let catalog = openCatalog()
+        catalog.setChecked(true, id: "slack")
+        #expect(catalog.setChecked(true, all: catalog.apps) == 2)
+        catalog.undoBulkChange()
+        #expect(checked(catalog) == ["slack"])
+
+        #expect(catalog.setChecked(false, all: catalog.apps) == 1)
+        catalog.undoBulkChange()
+        #expect(checked(catalog) == ["slack"])
+        #expect(checked(openCatalog()) == ["slack"])
+    }
+
+    // MARK: Seções do painel
+
+    @Test func listaNaoAndaEnquantoOUsuarioClica() {
+        let catalog = openCatalog()
+        catalog.setChecked(true, id: "slack")
+        catalog.setChecked(true, id: "zoom")
+        catalog.freezeSections()
+        catalog.setChecked(false, id: "slack")
+        #expect(catalog.sections(matching: "").checked.map(\.id) == ["slack", "zoom"])
+        catalog.freezeSections()
+        #expect(catalog.sections(matching: "").checked.map(\.id) == ["zoom"])
+    }
+
+    // MARK: Abertura
+
+    @Test func soAbreOsMarcadosQueNaoEstaoRodando() {
+        let catalog = openCatalog()
+        catalog.setChecked(true, id: "slack")
+        catalog.setChecked(true, id: "zoom")
+        let pending = Launcher.pending(from: catalog, running: RunningApps(bundleIDs: ["slack"]))
+        #expect(pending.map(\.id) == ["zoom"])
     }
 
     // MARK: Apps novos

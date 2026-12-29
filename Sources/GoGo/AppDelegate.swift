@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private let catalog = AppCatalog()
     private var isReady = false
+    /// Evita empilhar alertas se o atalho for apertado com um já aberto.
+    private var isShowingAlert = false
     /// URLs que chegaram antes do fim da inicialização (ex.: `open gogo://launch` com o app fechado).
     private var pendingURLs: [URL] = []
     private let log = Logger(subsystem: "com.eduardo.GoGo", category: "app")
@@ -118,9 +120,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func launchAll() {
+        guard !isShowingAlert else { return }
         if popover.isShown { popover.close() }
+        let pending = Launcher.pending(from: catalog)
+        guard confirmLaunch(of: pending.count) else { return }
         pulse()
-        Launcher.launchChecked(from: catalog)
+        Launcher.launch(pending)
+    }
+
+    /// Acima disso, abrir tudo provavelmente não era a intenção.
+    private static let confirmationThreshold = 15
+    private static let skipConfirmationKey = "skipLaunchConfirmation"
+
+    private func confirmLaunch(of count: Int) -> Bool {
+        guard count > Self.confirmationThreshold,
+              !UserDefaults.standard.bool(forKey: Self.skipConfirmationKey) else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Abrir \(count) apps de uma vez?"
+        alert.informativeText = "Eles estão marcados no GoGo e ainda não estão abertos."
+        alert.addButton(withTitle: "Abrir \(count) apps")
+        alert.addButton(withTitle: "Cancelar")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Não perguntar de novo"
+        guard show(alert) == .alertFirstButtonReturn else { return false }
+        if alert.suppressionButton?.state == .on {
+            UserDefaults.standard.set(true, forKey: Self.skipConfirmationKey)
+        }
+        return true
+    }
+
+    private func show(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        isShowingAlert = true
+        defer { isShowingAlert = false }
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal()
     }
 
     /// Feedback visual rápido no ícone ao disparar.

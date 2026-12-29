@@ -6,6 +6,8 @@ import SwiftUI
 final class PopoverState: ObservableObject {
     @Published var showOthers = false
     @Published var query = ""
+    /// Resultado da última ação em massa, exibido com "Desfazer" até o painel fechar.
+    @Published var bulkMessage: String?
     @Published var scrollToBottomRequest = 0
     @Published var scrollToTopRequest = 0
 
@@ -13,6 +15,7 @@ final class PopoverState: ObservableObject {
     func resetForNextOpen() {
         showOthers = false
         query = ""
+        bulkMessage = nil
     }
 
     /// Expandir é instantâneo (a rolagem animada até o cabeçalho é o feedback);
@@ -32,11 +35,13 @@ final class PopoverState: ObservableObject {
 final class LauncherPopover: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private let state = PopoverState()
+    private let catalog: AppCatalog
     private weak var statusItem: NSStatusItem?
     private var clickMonitor: Any?
     private var previousApp: NSRunningApplication?
 
     init(catalog: AppCatalog, statusItem: NSStatusItem, onLaunch: @escaping () -> Void) {
+        self.catalog = catalog
         self.statusItem = statusItem
         super.init()
         popover.behavior = .transient
@@ -60,6 +65,7 @@ final class LauncherPopover: NSObject, NSPopoverDelegate {
         previousApp = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front
         NSApp.activate(ignoringOtherApps: true)
         state.resetForNextOpen()
+        catalog.freezeSections()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         button.highlight(true)
         DispatchQueue.main.async { [state] in state.scrollToTopRequest += 1 }

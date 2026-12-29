@@ -17,6 +17,11 @@ final class AppCatalog: ObservableObject {
     private(set) var apps: [InstalledApp] = []
     /// O arquivo de estado existia mas não pôde ser lido, e a seleção recomeçou vazia.
     private(set) var selectionWasReset = false
+    /// Última ação em massa, para poder desfazer. Guarda só os apps que de fato mudaram.
+    private(set) var lastBulkChange: BulkChange?
+    /// Apps exibidos na seção "Marcados". Fica fixo enquanto o usuário clica, para a lista não
+    /// andar sob o cursor; `freezeSections` atualiza nos momentos em que ela pode se reorganizar.
+    private var checkedSection: Set<String> = []
     private var unchecked: Set<String> = []
     private var known: Set<String> = []
     private var iconCache: [String: NSImage] = [:]
@@ -72,14 +77,53 @@ final class AppCatalog: ObservableObject {
         onChange?()
     }
 
-    func setAllChecked(_ checked: Bool) {
+    struct BulkChange {
+        let ids: Set<String>
+        let checked: Bool
+    }
+
+    /// Apps que uma ação em massa vai atingir. Com busca, só os resultados; sem busca, marcar
+    /// deixa de fora os do sistema, senão um clique abriria coisas como o Assistente de Migração.
+    func bulkTargets(checking: Bool, query: String) -> [InstalledApp] {
+        apps.filter { $0.matches(query) && !(checking && query.isEmpty && $0.source == .system) }
+    }
+
+    /// Marca ou desmarca vários de uma vez. Retorna quantos mudaram.
+    @discardableResult
+    func setChecked(_ checked: Bool, all targets: [InstalledApp]) -> Int {
+        let ids = Set(targets.filter { isChecked($0) != checked }.map(\.id))
+        guard !ids.isEmpty else { return 0 }
+        apply(checked, to: ids)
+        lastBulkChange = BulkChange(ids: ids, checked: checked)
+        return ids.count
+    }
+
+    func undoBulkChange() {
+        guard let change = lastBulkChange else { return }
+        apply(!change.checked, to: change.ids)
+        lastBulkChange = nil
+    }
+
+    private func apply(_ checked: Bool, to ids: Set<String>) {
         objectWillChange.send()
-        // Só mexe nos apps visíveis: a escolha feita para um app ausente continua guardada.
-        let ids = apps.map(\.id)
         if checked { unchecked.subtract(ids) } else { unchecked.formUnion(ids) }
         selectionWasReset = false
+        freezeSections()
         saveState()
         onChange?()
+    }
+
+    // MARK: Seções do painel
+
+    func freezeSections() {
+        objectWillChange.send()
+        checkedSection = Set(checkedApps.map(\.id))
+    }
+
+    func sections(matching query: String) -> (checked: [InstalledApp], others: [InstalledApp]) {
+        let visible = apps.filter { $0.matches(query) }
+        return (visible.filter { checkedSection.contains($0.id) },
+                visible.filter { !checkedSection.contains($0.id) })
     }
 
     // MARK: Ícones
@@ -121,6 +165,7 @@ final class AppCatalog: ObservableObject {
         // Nunca esquece um app: durante uma atualização ele some por um instante e, se fosse
         // esquecido, voltaria como novo, perdendo a escolha do usuário.
         known.formUnion(ids)
+        checkedSection.formUnion(newApps.filter { isChecked($0) }.map(\.id))
         iconCache = iconCache.filter { ids.contains($0.key) }
         saveState()
         onChange?()
