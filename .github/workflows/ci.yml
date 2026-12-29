@@ -35,42 +35,6 @@ jobs:
           open build/GoGo.app
           sleep 5
           pgrep -x GoGo
-      - name: Sondagem temporária
-        run: |
-          set +e
-          mkdir -p "$RUNNER_TEMP/real"; cd "$RUNNER_TEMP/real"
-          brew install cliclick >/dev/null 2>&1
-          pkill -x GoGo; sleep 1
-          open -a Terminal; sleep 3; X=786
-          ST=~/Library/Application\ Support/GoGo/state.json
-          shot() { screencapture -x "$1.png"; }
-          front() { echo "PROBE [$1] frente: $(lsappinfo info -only name "$(lsappinfo front)")"; }
-          setst() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));d['unchecked']=[k for k in d['known'] if sys.argv[2]=='um' and k!='com.apple.calculator'];json.dump(d,open(sys.argv[1],'w'))" "$ST" $1; }
-          wins() { osascript -e 'tell application "System Events" to tell process "GoGo" to get {name, role, subrole, focused} of windows' 2>&1 | sed "s/^/PROBE [$1] janelas: /"; }
-          setst todos; open "$GITHUB_WORKSPACE/build/GoGo.app"; sleep 4
-          n() { osascript -e 'tell application "System Events" to count windows of process "GoGo"' 2>/dev/null; }
-          for how in osa cli; do
-            ok=0; bad=0
-            for i in 1 2 3 4 5 6 7 8 9 10; do
-              [ "$(n)" = 0 ] && { cliclick c:$X,12; sleep 1.2; }
-              [ "$(n)" = 0 ] && { echo "PROBE $how sem alerta"; continue; }
-              if [ $how = osa ]; then osascript -e 'tell application "System Events" to key code 53'; else cliclick kp:esc; fi
-              sleep .7; if [ "$(n)" = 0 ]; then ok=$((ok+1)); else bad=$((bad+1)); fi
-            done
-            echo "PROBE esc via $how: fechou=$ok falhou=$bad"
-            [ "$(n)" = 0 ] || osascript -e 'tell application "System Events" to key code 53'; sleep .7
-          done
-          # Controle sem o GoGo: 20 teclas no Terminal.
-          cliclick c:200,250; sleep .5; cliclick t:'cat > /tmp/teclas'; sleep .5; cliclick kp:return; sleep .5
-          for i in $(seq 20); do cliclick kp:num-1; sleep .1; done
-          cliclick kp:return; sleep .5; cliclick kd:ctrl t:d ku:ctrl; sleep 1
-          echo "PROBE controle cliclick: $(tr -cd 1 < /tmp/teclas | wc -c) de 20 teclas chegaram ao Terminal"
-          shot fim
-          for f in *.png; do
-            sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out "$f.jpg" >/dev/null
-            echo "IMG $f $(base64 -i "$f.jpg" | tr -d '\n')"
-          done
-          true
 
   dist:
     runs-on: macos-15

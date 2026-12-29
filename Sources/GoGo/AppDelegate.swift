@@ -187,8 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// O alerta abre pelo run loop, e não direto daqui: quem chama pode estar num bloco da fila
-    /// principal (atalho, Task), e ela ficaria parada enquanto o alerta estivesse aberto. Nessa
-    /// situação o AppKit às vezes deixa de responder ao Esc.
+    /// principal (atalho, Task), e ela ficaria parada enquanto o alerta estivesse aberto.
     private func show(_ alert: NSAlert, then completion: @escaping (NSApplication.ModalResponse) -> Void = { _ in }) {
         isShowingAlert = true
         RunLoop.main.perform { [self] in

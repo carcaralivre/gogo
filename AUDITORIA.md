@@ -2,7 +2,31 @@
 
 Base: commit `351b0d0` (código igual ao da tag `v1.0.0`) e o zip publicado no release 1.0.0. Nenhum código do projeto foi alterado.
 
-> **Andamento:** lote 1 (itens 1, 3 e 4) corrigido, com testes em `Tests/GoGoTests`. Falta compilar e testar em um Mac. As descrições e os números de linha abaixo se referem ao commit auditado, antes das correções.
+> **Andamento:** os lotes 1 a 7 foram aplicados. Compilação, 26 testes e uso real do app foram verificados em macOS 15, no CI do GitHub. As descrições e os números de linha abaixo se referem ao commit auditado (`351b0d0`), antes das correções.
+
+## Situação das correções
+
+| Itens | Situação | Como foi verificado |
+|---|---|---|
+| 1, 3, 4 | Corrigidos | Testes automáticos; aviso de arquivo ilegível visto na tela |
+| 2, 5, 12, 13, 15 | Corrigidos | Testes automáticos e capturas do painel |
+| 6, 11 | Corrigidos | App real: clique sem nada marcado, reabrir, "Sobre" por cima, foco após Esc e após clicar em outro app |
+| 7, 18, 19 | Corrigidos | Testes automáticos. O Safari de fato não aparecia: o link em `/Applications` tem a flag `hidden` |
+| 8 | Corrigido | App real: aviso de app que não abre; "Iniciar com o macOS" ligou e desligou. O caso "falta autorizar nos Ajustes" não foi testado |
+| 9 | Corrigido | App real: busca, setas, Enter, Esc e ⌃⌥⌘L. O VoiceOver em si não foi testado |
+| 14, 16 | Corrigidos | Contraste conferido nas capturas; tooltip não foi visto |
+| 17 | Corrigido em parte | O app só anuncia o atalho se o sistema o aceitar; continua fixo |
+| 20, 21 | Corrigidos | `gogo://launch` limitado a um disparo a cada 5 s; diagnóstico removido |
+| 22 | Corrigido | `make dist` roda no CI, com assinaturas conferidas no DMG e no zip |
+| 10 | Corrigido em parte | Hardened runtime e SHA-256 prontos. **Falta** Developer ID e notarização |
+| 23 | Corrigido em parte | Testes e CI prontos. **Falta** escolher a licença. O e-mail continua no histórico do git |
+
+Encontrados durante a correção:
+
+- **`make dist` falhava com Swift 6.1.** O build das duas arquiteturas no mesmo comando recusa o `swiftLanguageMode` do pacote. Agora cada uma é compilada separadamente.
+- **A varredura leva de 12 a 23 ms** com 70 apps no CI, então não foi movida para segundo plano (item 18).
+
+As correções só chegam a quem baixou o app quando sair um novo release.
 
 ## O que o app é
 
@@ -24,7 +48,7 @@ Launcher de menu bar para macOS 15+, feito em Swift com AppKit e SwiftUI. São 1
 | **Binário** | Confirmado no zip publicado |
 | **Não confirmado** | Depende do comportamento do macOS; precisa de teste em um Mac |
 
-> **As telas não foram vistas.** O app só roda em macOS e o ambiente da auditoria é Linux, sem nenhum Mac conectado. Os achados de UI e UX vêm da leitura do código. Celular e tablet não se aplicam.
+> **Na auditoria, as telas não foram vistas.** O app só roda em macOS e o ambiente da auditoria é Linux, sem nenhum Mac conectado. Os achados de UI e UX vêm da leitura do código. Celular e tablet não se aplicam.
 
 ## Resumo
 
@@ -227,11 +251,11 @@ Ao fechar, o painel sempre reativa o app que estava na frente antes de ele abrir
 
 ## Plano de correção
 
-Cada lote é pequeno, independente e testável. A ordem importa entre os lotes 1 e 4.
+Todos os lotes foram aplicados; ver "Situação das correções". Cada lote é pequeno, independente e testável. A ordem importa entre os lotes 1 e 4.
 
 | Lote | Itens | O que muda | Risco |
 |---|---|---|---|
-| **1. Proteger a seleção** (feito) | 1, 3, 4 | `AppCatalog` recebe as pastas pelo `init`; correções e testes | Baixo |
+| **1. Proteger a seleção** | 1, 3, 4 | `AppCatalog` recebe as pastas pelo `init`; correções e testes | Baixo |
 | **2. Evitar acidentes** | 2, 5, 12, 15 | Ações em massa com filtro e desfazer; lista estável; contagem correta | Médio |
 | **3. Primeiro uso e erros** | 6, 8, 11 | Painel abre se nada estiver marcado; avisos de falha; foco correto | Médio, requer Mac |
 | **4. Detecção de apps** | 7, 18, 19 | FSEvents; gravar só com mudança; Safari e links simbólicos | Médio |
@@ -241,7 +265,9 @@ Cada lote é pequeno, independente e testável. A ordem importa entre os lotes 1
 
 **Decisões suas:** app novo deve entrar marcado ou desmarcado (o lote 1 manteve marcado, só para a raiz de `/Applications` e `~/Applications`)? Vale pagar a conta Apple Developer (lote 7)? Qual licença (lote 7)?
 
-## O que ficou sem analisar
+## O que ficou sem analisar na auditoria
+
+Parte destes pontos foi verificada depois, no CI (ver "Situação das correções"). Continuam em aberto: notch, vários monitores, textos maiores, memória e consumo em repouso, e se abrir vários apps faz cada um roubar o foco.
 
 - **Telas reais:** aparência, animações, modo escuro, telas pequenas ou com notch, vários monitores e textos maiores.
 - **Compilação completa no macOS:** aqui só rodei `AppCatalog` e `Launcher` com stubs. Os demais arquivos passaram apenas na checagem de sintaxe.
