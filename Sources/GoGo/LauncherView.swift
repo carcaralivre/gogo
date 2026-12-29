@@ -1,34 +1,25 @@
 import AppKit
 import SwiftUI
-import os
 
 /// Conteúdo do popover: busca, marcados, "outros" colapsados e ações.
 struct LauncherView: View {
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var ui: PopoverState
     var onLaunch: () -> Void
-    var onClose: () -> Void
+    var onClose: (_ restoringFocus: Bool) -> Void
 
     @State private var contentHeight: CGFloat = 200
     @State private var loginEnabled = LoginItem.isEnabled
     @FocusState private var searchFocused: Bool
 
-    private var runningIDs: Set<String> {
-        Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-    }
+    @State private var running = RunningApps()
 
-    private var trimmedQuery: String { ui.query.trimmingCharacters(in: .whitespaces) }
-
-    private func matches(_ app: InstalledApp) -> Bool {
-        trimmedQuery.isEmpty || app.name.localizedCaseInsensitiveContains(trimmedQuery)
-    }
-
-    private var checked: [InstalledApp] { catalog.apps.filter { catalog.isChecked($0) && matches($0) } }
-    private var others: [InstalledApp] { catalog.apps.filter { !catalog.isChecked($0) && matches($0) } }
-    private var checkedCount: Int { catalog.checkedApps.count }
+    private var trimmedQuery: String { ui.trimmedQuery }
+    private var isSearching: Bool { ui.isSearching }
 
     var body: some View {
-        let running = runningIDs
+        let (checked, others) = catalog.sections(matching: trimmedQuery)
+        let highlighted = ui.highlighted(in: catalog)?.id
         VStack(spacing: 0) {
             searchBar
             Divider()
@@ -37,34 +28,29 @@ struct LauncherView: View {
                 VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0).id("top")
                 VStack(alignment: .leading, spacing: 1) {
+                    if catalog.selectionWasReset {
+                        Text("Não foi possível ler sua seleção, e ela recomeçou vazia. O arquivo antigo foi guardado como state.json.bak.")
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    }
                     sectionHeader("Marcados", count: checked.count)
                     if checked.isEmpty {
-                        emptyHint(trimmedQuery.isEmpty
-                                  ? "Nenhum app marcado. Abra \"Não marcados\" e escolha."
-                                  : "Nenhum marcado com esse nome.")
+                        emptyHint(checkedHint)
                     }
-                    ForEach(checked) { app in
-                        AppRow(app: app, checked: true, icon: catalog.icon(for: app),
-                               running: app.bundleIdentifier.map(running.contains) ?? false) {
-                            catalog.setChecked(false, id: app.id)
-                        }
-                    }
+                    ForEach(checked) { row(for: $0, highlighted: $0.id == highlighted) }
 
-                    othersHeader
+                    othersHeader(count: others.count)
                         .id("othersHeader")
-                    if ui.showOthers || !trimmedQuery.isEmpty {
+                    if ui.showOthers || isSearching {
                         Group {
                             if others.isEmpty {
-                                emptyHint(trimmedQuery.isEmpty
-                                          ? "Todos os apps estão marcados."
-                                          : "Nenhum não marcado com esse nome.")
+                                emptyHint(isSearching
+                                          ? "Nenhum não marcado com esse nome."
+                                          : "Todos os apps estão marcados.")
                             }
-                            ForEach(others) { app in
-                                AppRow(app: app, checked: false, icon: catalog.icon(for: app),
-                                       running: app.bundleIdentifier.map(running.contains) ?? false) {
-                                    catalog.setChecked(true, id: app.id)
-                                }
-                            }
+                            ForEach(others) { row(for: $0, highlighted: $0.id == highlighted) }
                         }
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }
@@ -76,7 +62,6 @@ struct LauncherView: View {
                     proxy.size.height
                 } action: { height in
                     contentHeight = height
-                    Logger(subsystem: "com.eduardo.GoGo", category: "ui").debug("Altura do conteúdo: \(height)")
                 }
             }
             .frame(height: min(max(contentHeight, 60), 440))
@@ -84,10 +69,11 @@ struct LauncherView: View {
             .onChange(of: ui.scrollToTopRequest) { _, _ in
                 proxy.scrollTo("top", anchor: .top)
             }
-            .onChange(of: ui.scrollToBottomRequest) { _, _ in
-                proxy.scrollTo("othersHeader", anchor: .bottom)
+            .onChange(of: ui.highlightedID) { _, id in
+                if let id { proxy.scrollTo(id) }
             }
-            .onChange(of: ui.showOthers) { _, expanded in
+            .onChange(of: ui.othersToggles) { _, _ in
+                let expanded = ui.showOthers
                 // Expandir: cabeçalho "Não marcados" vai pro topo da área visível, com os itens abaixo.
                 // Recolher: o cabeçalho fica visível na base, em vez da lista dar um pulo seco.
                 // Dois ciclos de runloop: garante que as linhas novas já tenham layout
@@ -101,18 +87,76 @@ struct LauncherView: View {
                 }
             }
             }
+            if let notice = ui.notice {
+                Divider()
+                noticeBar(notice)
+            }
             Divider()
             footer
         }
         .frame(width: 340)
+        .onChange(of: trimmedQuery) { _, _ in catalog.freezeSections() }
+        .onReceive(NSWorkspace.shared.publisher(for: \.runningApplications)) { running = RunningApps($0) }
         .onAppear {
             loginEnabled = LoginItem.isEnabled
+            running = RunningApps()
             DispatchQueue.main.async { searchFocused = true }
         }
-        .onExitCommand { onClose() }
+        .onExitCommand { onClose(true) }
     }
 
     // MARK: Partes
+
+    private func row(for app: InstalledApp, highlighted: Bool) -> some View {
+        let isChecked = catalog.isChecked(app)
+        return AppRow(app: app, checked: isChecked, icon: catalog.icon(for: app), running: running.contains(app), highlighted: highlighted) {
+            catalog.setChecked(!isChecked, id: app.id)
+        }
+    }
+
+    private var checkedHint: String {
+        if isSearching { return "Nenhum marcado com esse nome." }
+        return catalog.checkedApps.isEmpty
+            ? "Nenhum app marcado. Escolha abaixo os que o GoGo deve abrir."
+            : "Os apps que você marcou aparecem aqui na próxima vez."
+    }
+
+    private func noticeBar(_ notice: PopoverState.Notice) -> some View {
+        HStack {
+            Text(notice.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if notice.canUndo {
+                Button("Desfazer") {
+                    catalog.undoBulkChange()
+                    ui.notice = nil
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+    }
+
+    private func bulkButton(checking: Bool) -> some View {
+        let targets = catalog.bulkTargets(checking: checking, query: trimmedQuery)
+        let verb = checking ? "Marcar" : "Desmarcar"
+        let scope = isSearching
+            ? (targets.count == 1 ? "1 resultado" : "\(targets.count) resultados")
+            : (checking ? "todos, menos os do macOS" : "todos")
+        return Button("\(verb) \(scope)") {
+            let count = catalog.setChecked(checking, all: targets)
+            guard count > 0 else { return }
+            let done = checking ? "marcado" : "desmarcado"
+            ui.notice = .init(text: count == 1 ? "1 app \(done)." : "\(count) apps \(done)s.", canUndo: true)
+        }
+        .disabled(targets.isEmpty)
+    }
+
+    /// Conta o que o botão vai abrir de fato, não o total de marcados.
+    private var launchLabel: String {
+        let pending = Launcher.pending(from: catalog, running: running).count
+        if pending == 0 { return catalog.checkedApps.isEmpty ? "Nenhum app marcado" : "Todos já abertos" }
+        return pending == 1 ? "Abrir 1 app" : "Abrir \(pending) apps"
+    }
 
     private var searchBar: some View {
         HStack(spacing: 6) {
@@ -125,6 +169,7 @@ struct LauncherView: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Limpar busca")
             }
         }
         .padding(.horizontal, 12)
@@ -145,18 +190,20 @@ struct LauncherView: View {
         .padding(.bottom, 3)
     }
 
-    private var othersHeader: some View {
+    private func othersHeader(count: Int) -> some View {
         Button {
+            guard !isSearching else { return }  // Na busca a seção fica sempre aberta.
+            catalog.freezeSections()
             ui.setOthersExpanded(!ui.showOthers)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
-                    .rotationEffect(.degrees(ui.showOthers || !trimmedQuery.isEmpty ? 90 : 0))
+                    .rotationEffect(.degrees(ui.showOthers || isSearching ? 90 : 0))
                     .animation(.easeInOut(duration: 0.2), value: ui.showOthers)
                     .foregroundStyle(.secondary)
                 Text("Não marcados").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("\(others.count)").font(.caption2.weight(.semibold))
+                Text("\(count)").font(.caption2.weight(.semibold))
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Capsule().fill(Color.secondary.opacity(0.15)))
                     .foregroundStyle(.secondary)
@@ -165,6 +212,7 @@ struct LauncherView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityValue(ui.showOthers || isSearching ? "expandido" : "recolhido")
         .padding(.horizontal, 6)
         .padding(.top, 12)
         .padding(.bottom, 3)
@@ -173,7 +221,7 @@ struct LauncherView: View {
     private func emptyHint(_ text: String) -> some View {
         Text(text)
             .font(.callout)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
     }
@@ -185,23 +233,26 @@ struct LauncherView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "forward.fill")
-                    Text(checkedCount == 1 ? "Abrir 1 app" : "Abrir \(checkedCount) apps")
-                    Text("⌃⌥⌘G").font(.caption2).foregroundStyle(.secondary)
+                    Text(launchLabel)
+                    if ui.launchShortcutAvailable {
+                        Text("⌃⌥⌘G").font(.caption2).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
-            .keyboardShortcut("g", modifiers: [.control, .option, .command])
-            .disabled(checkedCount == 0)
+            .help(ui.launchShortcutAvailable ? "" : "O atalho ⌃⌥⌘G não está disponível: outro app já o usa.")
+            .disabled(Launcher.pending(from: catalog, running: running).isEmpty)
 
             Spacer()
 
             Menu {
-                Button("Marcar todos") { catalog.setAllChecked(true) }
-                Button("Desmarcar todos") { catalog.setAllChecked(false) }
+                bulkButton(checking: true)
+                bulkButton(checking: false)
                 Divider()
                 Toggle("Iniciar com o macOS", isOn: Binding(
                     get: { loginEnabled },
                     set: { newValue in
-                        try? LoginItem.setEnabled(newValue)
+                        ui.notice = LoginItem.setEnabled(newValue).map { .init(text: $0) }
                         loginEnabled = LoginItem.isEnabled
                     }
                 ))
@@ -211,6 +262,7 @@ struct LauncherView: View {
             } label: {
                 Image(systemName: "gearshape")
             }
+            .accessibilityLabel("Opções")
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
@@ -220,10 +272,10 @@ struct LauncherView: View {
     }
 
     private func showAbout() {
-        onClose()
+        onClose(false)
         NSApp.activate(ignoringOtherApps: true)
         let credits = NSAttributedString(
-            string: "Launcher de menu bar.\nClique: abre os apps marcados\nBotão direito: lista\nAtalho: ⌃⌥⌘G",
+            string: "Launcher de menu bar.\nClique: abre os apps marcados\nBotão direito: lista\n⌃⌥⌘G abre os apps, ⌃⌥⌘L mostra a lista",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
         )
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
@@ -236,6 +288,7 @@ private struct AppRow: View {
     let checked: Bool
     let icon: NSImage
     let running: Bool
+    let highlighted: Bool
     let toggle: () -> Void
 
     @State private var hovering = false
@@ -250,23 +303,29 @@ private struct AppRow: View {
                 Image(nsImage: icon)
                     .resizable()
                     .frame(width: 18, height: 18)
-                Text(app.name).lineLimit(1)
+                Text(app.name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 if running {
-                    Text("aberto")
-                        .font(.caption2)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.green.opacity(0.18)))
-                        .foregroundStyle(.green)
+                    HStack(spacing: 4) {
+                        Circle().fill(.green).frame(width: 6, height: 6)
+                        Text("aberto").font(.caption2)
+                    }
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
                 }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 6)
-                .fill(hovering ? Color.primary.opacity(0.08) : Color.clear))
+                .fill(highlighted ? Color.accentColor.opacity(0.22)
+                      : hovering ? Color.primary.opacity(0.08) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .help(app.url.path)
+        .accessibilityLabel(running ? "\(app.name), aberto" : app.name)
+        .accessibilityValue(checked ? "marcado" : "desmarcado")
+        .accessibilityAddTraits(.isToggle)
     }
 }

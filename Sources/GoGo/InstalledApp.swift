@@ -13,4 +13,10 @@ struct InstalledApp: Hashable, Identifiable {
     let url: URL
     let bundleIdentifier: String?
     let source: AppSource
+    /// Está numa subpasta da raiz (ex.: /Applications/Utilities), não direto nela.
+    let inSubfolder: Bool
+
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || name.localizedCaseInsensitiveContains(query)
+    }
 }

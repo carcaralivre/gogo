@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift --version
+      - name: Testes
+        run: make test
+        env:
+          GOGO_SNAPSHOTS: ${{ runner.temp }}/capturas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas-do-painel
+          path: ${{ runner.temp }}/capturas
+      - name: Monta o app
+        run: make app
+      - name: Confere a assinatura
+        run: codesign --verify --strict build/GoGo.app
+      - name: Abre o app e confere que continua de pé
+        run: |
+          open build/GoGo.app
+          sleep 5
+          pgrep -x GoGo
+
+  dist:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: make dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
