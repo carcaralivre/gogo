@@ -32,7 +32,9 @@ Baixe o DMG mais recente em [Releases](https://github.com/carcaralivre/gogo/rele
 make dist
 ```
 
-Isso gera `dist/GoGo-<versão>.dmg` e `dist/GoGo-<versão>.zip` com binário universal (Apple Silicon e Intel), e `dist/SHA256SUMS` para colar no texto do release. No outro Mac:
+Isso gera `dist/GoGo-<versão>.dmg` e `dist/GoGo-<versão>.zip` com binário universal (Apple Silicon e Intel), e `dist/SHA256SUMS` para colar no texto do release. Para publicar uma versão, mude `CFBundleShortVersionString` em `Resources/Info.plist` e dê push: o CI cria o rascunho do release com esses arquivos, e falta só revisar e publicar.
+
+No outro Mac:
 
 1. Confira se o arquivo é o mesmo que foi publicado: `shasum -a 256 GoGo-<versão>.dmg` deve bater com o SHA-256 da página do release.
 2. Abra o DMG e arraste **GoGo** para **Aplicativos**.

@@ -1,0 +1,45 @@
+name: Rascunho de release
+
+# Quando a versão muda no Info.plist, monta os arquivos e cria um release em rascunho.
+# Publicar continua sendo manual, e é a publicação que cria a tag.
+on:
+  push:
+    branches: ['**']
+    paths: [Resources/Info.plist]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  rascunho:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Confere se a versão já tem release
+        id: versao
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          TAGS=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -qxF "v$VERSION" <<< "$TAGS"; then
+            echo "v$VERSION já tem release ou rascunho; nada a fazer."
+          else
+            echo "nova=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.versao.outputs.nova
+        run: make test
+      - if: steps.versao.outputs.nova
+        run: make dist
+      - name: Cria o rascunho
+        if: steps.versao.outputs.nova
+        env:
+          TAG: ${{ steps.versao.outputs.tag }}
+        run: |
+          { echo '## SHA-256'; echo; echo '```'; cat dist/SHA256SUMS; echo '```'; } > notas.md
+          gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --title "GoGo ${TAG#v}" --notes-file notas.md
