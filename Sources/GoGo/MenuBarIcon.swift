@@ -6,7 +6,9 @@ enum MenuBarIcon {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             NSColor.black.set()
-            for x in [CGFloat(1.5), CGFloat(8.5)] {
+            // O desenho vai de 1,7 a 17,3: meio ponto à direita do centro exato, porque as pontas
+            // são leves e, centrado na régua, o ícone parece ter mais espaço à direita.
+            for x in [CGFloat(2.5), CGFloat(9.5)] {
                 let path = NSBezierPath()
                 path.move(to: NSPoint(x: x, y: 4.5))
                 path.line(to: NSPoint(x: x + 7, y: 9))
