@@ -44,3 +44,7 @@ No outro Mac:
 Isso só é preciso uma vez por Mac. Alternativa, se o outro Mac tiver Xcode: clone o projeto e rode `make install`.
 
 Estado (apps já vistos e desmarcados) fica em `~/Library/Application Support/GoGo/state.json`. Se o arquivo ficar ilegível, a seleção recomeça vazia e o original é guardado como `state.json.bak`.
+
+## Licença
+
+[MIT](LICENSE).
