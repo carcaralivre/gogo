@@ -5,6 +5,7 @@ import os
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    private var toolTip: StatusItemToolTip?
     private var popover: LauncherPopover!
     private var launchHotKey: HotKey?
     private var listHotKey: HotKey?
@@ -21,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = MenuBarIcon.make()
-            button.toolTip = "GoGo — clique: abre os apps marcados · botão direito: lista"
+            toolTip = StatusItemToolTip("GoGo — clique: abre os apps marcados · botão direito: lista", on: button)
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
